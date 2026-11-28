@@ -297,8 +297,7 @@ private class JobSelectorImplTest {
       'JobDescription__r.KillCooldownCount__c',
       // Rate limit fields
       'JobDescription__r.MaxExecutionsPerMinute__c',
-      'JobDescription__r.ExecutionsInCurrentWindow__c',
-      //'JobDescription__r.CurrentWindowStart__c', // Not populated by getPopulatedFieldsAsMap from Apex because null value cf https://salesforce.stackexchange.com/a/204467
+      //'JobDescription__r.RateLog__c', // Not populated by getPopulatedFieldsAsMap from Apex because null value cf https://salesforce.stackexchange.com/a/204467
       // Governor limits consumption fields
       'JobDescription__r.CpuTimeBaseConsumption__c',
       'JobDescription__r.CpuTimePerItemConsumption__c',
@@ -478,9 +477,9 @@ private class JobSelectorImplTest {
       .withName('LimitedProcessor')
       .withProcessorName('LimitedProcessor')
       .enabled()
-      .withCpuTimeConsumption(5000) // Within limits
-      .withHeapSizeConsumption(1000000) // Within limits
-      .withCalloutConsumption(2) // Within limits
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 5000) // Within limits
+      .withConsumption(JobDescription__c.HeapSizeBaseConsumption__c, 1000000) // Within limits
+      .withConsumption(JobDescription__c.CalloutBaseConsumption__c, 2) // Within limits
       .buildAndInsert();
 
     JobRequest__c limitedJob = ApexJobTestFixture.aJobRequest()
@@ -527,9 +526,9 @@ private class JobSelectorImplTest {
       .withName('HighConsumptionProcessor')
       .withProcessorName('HighConsumptionProcessor')
       .enabled()
-      .withCpuTimeConsumption(15000) // Higher than available
-      .withHeapSizeConsumption(10000000) // Higher than available
-      .withCalloutConsumption(20) // Higher than available
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 15000) // Higher than available
+      .withConsumption(JobDescription__c.HeapSizeBaseConsumption__c, 10000000) // Higher than available
+      .withConsumption(JobDescription__c.CalloutBaseConsumption__c, 20) // Higher than available
       .buildAndInsert();
 
     JobRequest__c highConsumptionJob = ApexJobTestFixture.aJobRequest()
@@ -653,17 +652,17 @@ private class JobSelectorImplTest {
       .withName('JobWithCallout')
       .withProcessorName('JobWithCalloutProcessor')
       .enabled()
-      .withCalloutConsumption(5)
-      .withCpuTimeConsumption(-1)
-      .withHeapSizeConsumption(-1)
-      .withCalloutTimeConsumption(-1)
-      .withPublishImmediateDmlConsumption(-1)
-      .withDmlRowsConsumption(-1)
-      .withDmlStatementsConsumption(-1)
-      .withQueryRowsConsumption(-1)
-      .withQueriesConsumption(-1)
-      .withSoslQueriesConsumption(-1)
-      .withFutureCallsConsumption(-1)
+      .withConsumption(JobDescription__c.CalloutBaseConsumption__c, 5)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.HeapSizeBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.CalloutTimeBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.PublishImmediateDmlBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.DmlRowsBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.DmlStatementsBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.QueryRowsBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.QueriesBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.SoslQueriesBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.FutureCallsBaseConsumption__c, -1)
       .buildAndInsert();
 
     ApexJobTestFixture.aJobRequest()
@@ -681,17 +680,17 @@ private class JobSelectorImplTest {
       .withName('JobWithoutCallout')
       .withProcessorName('JobWithoutCalloutProcessor')
       .enabled()
-      .withCalloutConsumption(0)
-      .withCpuTimeConsumption(-1)
-      .withHeapSizeConsumption(-1)
-      .withCalloutTimeConsumption(-1)
-      .withPublishImmediateDmlConsumption(-1)
-      .withDmlRowsConsumption(-1)
-      .withDmlStatementsConsumption(-1)
-      .withQueryRowsConsumption(-1)
-      .withQueriesConsumption(-1)
-      .withSoslQueriesConsumption(-1)
-      .withFutureCallsConsumption(-1)
+      .withConsumption(JobDescription__c.CalloutBaseConsumption__c, 0)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.HeapSizeBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.CalloutTimeBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.PublishImmediateDmlBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.DmlRowsBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.DmlStatementsBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.QueryRowsBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.QueriesBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.SoslQueriesBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.FutureCallsBaseConsumption__c, -1)
       .buildAndInsert();
 
     final JobRequest__c jobWithoutCallout = ApexJobTestFixture.aJobRequest()
@@ -777,6 +776,21 @@ private class JobSelectorImplTest {
 
     // Assert
     Assert.isTrue(containsRequestNamed(result, 'BackoffElapsedJob'), 'Should return requests once the kill backoff has elapsed');
+  }
+
+  @IsTest
+  static void givenProductionConstructor_whenGetEligibleJobs_thenReturnsDueRequests() {
+    // Arrange
+    insertDueRequestBackedOffUntil('DefaultFactoryJob', null);
+    final JobSelectorImpl sut = new JobSelectorImpl();
+
+    // Act
+    Test.startTest();
+    final List<JobRequest__c> result = sut.getEligibleJobs(new List<Id>());
+    Test.stopTest();
+
+    // Assert
+    Assert.isTrue(containsRequestNamed(result, 'DefaultFactoryJob'), 'The default factory wires a selector that returns due requests');
   }
 
   private static void insertDueRequestBackedOffUntil(final String requestName, final Datetime backoffUntil) {
