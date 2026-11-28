@@ -208,11 +208,6 @@ public class ApexJobTestFixture {
       return this;
     }
 
-    public JobRequestBuilder withArgumentObject(final Object argument) {
-      this.record.Argument__c = JSON.serialize(argument);
-      return this;
-    }
-
     public JobRequestBuilder enabled() {
       this.record.Enabled__c = true;
       return this;
@@ -263,23 +258,8 @@ public class ApexJobTestFixture {
       return this;
     }
 
-    public JobRequestBuilder withLastExecutionDateTime(final Datetime lastExecution) {
-      this.record.LastExecutionDateTime__c = lastExecution;
-      return this;
-    }
-
-    public JobRequestBuilder withLastSelectionDateTime(final Datetime lastSelection) {
-      this.record.LastSelectionDateTime__c = lastSelection;
-      return this;
-    }
-
     public JobRequestBuilder withAttemptNumber(final Integer attemptNumber) {
       this.record.AttemptNumber__c = attemptNumber;
-      return this;
-    }
-
-    public JobRequestBuilder withLastExecutionMessage(final String message) {
-      this.record.LastExecutionMessage__c = message;
       return this;
     }
 
@@ -293,11 +273,6 @@ public class ApexJobTestFixture {
         this.record.JobDescription__c = jobDescription.Id;
       }
       this.record.JobDescription__r = jobDescription;
-      return this;
-    }
-
-    public JobRequestBuilder withJobIds(final String jobIds) {
-      this.record.JobIds__c = jobIds;
       return this;
     }
 
