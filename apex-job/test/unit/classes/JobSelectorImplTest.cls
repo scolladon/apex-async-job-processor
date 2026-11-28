@@ -778,6 +778,21 @@ private class JobSelectorImplTest {
     Assert.isTrue(containsRequestNamed(result, 'BackoffElapsedJob'), 'Should return requests once the kill backoff has elapsed');
   }
 
+  @IsTest
+  static void givenProductionConstructor_whenGetEligibleJobs_thenReturnsDueRequests() {
+    // Arrange
+    insertDueRequestBackedOffUntil('DefaultFactoryJob', null);
+    final JobSelectorImpl sut = new JobSelectorImpl();
+
+    // Act
+    Test.startTest();
+    final List<JobRequest__c> result = sut.getEligibleJobs(new List<Id>());
+    Test.stopTest();
+
+    // Assert
+    Assert.isTrue(containsRequestNamed(result, 'DefaultFactoryJob'), 'The default factory wires a selector that returns due requests');
+  }
+
   private static void insertDueRequestBackedOffUntil(final String requestName, final Datetime backoffUntil) {
     final JobDescription__c description = ApexJobTestFixture.aJobDescription()
       .withName(requestName + 'Processor')

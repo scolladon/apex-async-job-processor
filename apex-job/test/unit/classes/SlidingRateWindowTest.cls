@@ -288,6 +288,19 @@ private class SlidingRateWindowTest {
   }
 
   @IsTest
+  static void givenEntriesEndingAtTheSameMillisecond_whenParse_thenKeepsBoth() {
+    // Arrange
+    final String log = (T0 + SECOND_MS) + ':4;' + T0 + ':1;' + (T0 + SECOND_MS) + ':5;';
+
+    // Act
+    final SlidingRateWindow sut = SlidingRateWindow.parse(MAX_ITEMS, log);
+
+    // Assert
+    Assert.areEqual(10L, sut.itemCount(), 'Entries ending at the same instant are both kept');
+    Assert.areEqual(Datetime.newInstance(T0 + 60 * SECOND_MS), sut.blockedUntil(), 'The oldest entry tips the sum, whatever the order of the same-instant entries');
+  }
+
+  @IsTest
   static void givenMalformedEntries_whenParse_thenSkipsThemAndKeepsValidOnes() {
     // Arrange
     final String log = 'abc;1764240000000:x;:3;1764240059000:9;-5:1;99999999999999999999:1;1764240000000:0;1764240000000;1764240000000:1:1;1764240000000:9999999999;';
