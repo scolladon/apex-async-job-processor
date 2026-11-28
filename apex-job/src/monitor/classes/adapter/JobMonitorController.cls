@@ -60,7 +60,7 @@ public with sharing class JobMonitorController {
     return out;
   }
 
-  // Not cacheable: ExecutionsInCurrentWindow__c, CurrentWindowStart__c and KillBackoffUntil__c are volatile runtime state
+  // Not cacheable: ExecutionsInCurrentWindow__c and KillBackoffUntil__c are volatile runtime state
   @AuraEnabled
   public static List<JobDescription__c> getJobDescriptionInfos(final List<Id> jobDescriptionIds) {
     return [
@@ -69,7 +69,6 @@ public with sharing class JobMonitorController {
         ProcessorName__c,
         MaxExecutionsPerMinute__c,
         ExecutionsInCurrentWindow__c,
-        CurrentWindowStart__c,
         MaxChunkSize__c,
         SmallestFailingChunk__c,
         SuccessStreak__c,

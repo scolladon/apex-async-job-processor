@@ -94,7 +94,6 @@ JobDescription__c [1]                          JobRequest__c [N]
   ├── ExecutionsInCurrentWindow__c (Number)      // engine-managed; items in the last 60 s at the last write
   ├── RateLog__c (LongTextArea, 131072)          // engine-managed; endEpochMs:items; of the last 60 s
   ├── RateBlockedUntil__c (DateTime)             // engine-managed; not selected before this time
-  ├── CurrentWindowStart__c (DateTime)           // deprecated, not written
   ├── LastExecutionDateTime__c (DateTime)
   └── 18 dimensions × 3 fields = 54 consumption model fields
 ```

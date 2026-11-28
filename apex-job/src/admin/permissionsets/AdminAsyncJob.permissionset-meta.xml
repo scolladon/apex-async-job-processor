@@ -77,11 +77,6 @@
     </fieldPermissions>
     <fieldPermissions>
         <editable>true</editable>
-        <field>JobDescription__c.CurrentWindowStart__c</field>
-        <readable>true</readable>
-    </fieldPermissions>
-    <fieldPermissions>
-        <editable>true</editable>
         <field>JobDescription__c.CpuTimeBaseConsumption__c</field>
         <readable>true</readable>
     </fieldPermissions>

@@ -24,7 +24,6 @@ public class ApexJobTestFixture {
         VariationResetThreshold__c = 0.3,
         MaxExecutionsPerMinute__c = 0,
         ExecutionsInCurrentWindow__c = 0,
-        CurrentWindowStart__c = null,
         LearningRate__c = ApexJobConstant.DEFAULT_LEARNING_RATE,
         ConsecutiveVariationCount__c = 0,
         VariationResetCount__c = ApexJobConstant.DEFAULT_VARIATION_RESET_COUNT,

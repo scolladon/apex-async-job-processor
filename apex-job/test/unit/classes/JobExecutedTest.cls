@@ -333,7 +333,6 @@ private class JobExecutedTest {
     Assert.areEqual(endMs + ':1;', jobDescription.RateLog__c, 'Log should carry the chunk end and size');
     Assert.areEqual(1, jobDescription.ExecutionsInCurrentWindow__c, 'Count should be the window item count');
     Assert.isNull(jobDescription.RateBlockedUntil__c, 'Hint should stay empty while budget remains');
-    Assert.isNull(jobDescription.CurrentWindowStart__c, 'Fixed window start should no longer be written');
   }
 
   @IsTest
@@ -469,7 +468,6 @@ private class JobExecutedTest {
 
     // Assert
     Assert.areEqual(0, jobDescription.ExecutionsInCurrentWindow__c, 'Counter should remain 0 when rate limiting is disabled');
-    Assert.isNull(jobDescription.CurrentWindowStart__c, 'Window start should remain null when rate limiting is disabled');
     Assert.isNull(jobDescription.RateLog__c, 'Log should remain empty when rate limiting is disabled');
     Assert.isNull(jobDescription.RateBlockedUntil__c, 'Hint should remain empty when rate limiting is disabled');
   }
