@@ -26,7 +26,12 @@ private class AdaptiveConsumptionLearnerTest {
     // Arrange — new observed per-item is (208 - 100) / (10 - 1) = 12; current is 10.
     // Variation = 0.2, below the default threshold 0.3, so EWMA blends:
     // 0.30 * 12 + 0.70 * 10 = 10.6.
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(10).withCpuTimeConsumption(100).withCpuTimePerItemConsumption(10).withSuccessStreak(3).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription()
+      .withMaxChunkSize(10)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .withSuccessStreak(3)
+      .build();
 
     final LimitsUsage consumed = ApexJobTestFixture.aLimitsUsage().withCpuTime(208).build();
 
@@ -45,7 +50,12 @@ private class AdaptiveConsumptionLearnerTest {
   private static void givenLargeVariationAndResetCountOne_whenAdjustFromSuccess_thenResetModel() {
     // Arrange — with VariationResetCount = 1, a single variation above threshold
     // is enough to trigger a full reset.
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(10).withCpuTimeConsumption(100).withCpuTimePerItemConsumption(5).withVariationResetCount(1).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription()
+      .withMaxChunkSize(10)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 5)
+      .withVariationResetCount(1)
+      .build();
 
     final LimitsUsage consumed = ApexJobTestFixture.aLimitsUsage().withCpuTime(1000).build();
 
@@ -82,7 +92,12 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenFailure_whenAdjustFromFailure_thenDecreaseSafety() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withConsecutiveFailures(1).withCpuTimeConsumption(100).withCpuTimePerItemConsumption(10).withCpuTimeSafety(0.9).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription()
+      .withConsecutiveFailures(1)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .withConsumption(JobDescription__c.CpuTimeSafety__c, 0.9)
+      .build();
 
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
@@ -98,7 +113,12 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenFailure_whenAdjustFromFailureAndSafetyTooLow_thenResetModel() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withConsecutiveFailures(1).withCpuTimeConsumption(100).withCpuTimePerItemConsumption(10).withCpuTimeSafety(0.5).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription()
+      .withConsecutiveFailures(1)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .withConsumption(JobDescription__c.CpuTimeSafety__c, 0.5)
+      .build();
 
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
@@ -116,7 +136,7 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenPreviousFailureAtOneItem_whenSingleItemKill_thenResetsModelAndBacksOff() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(1).withSmallestFailingChunk(1).withCpuTimeConsumption(100).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(1).withSmallestFailingChunk(1).withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100).build();
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
     // Act
@@ -132,7 +152,7 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenPreviousFailureAtTwoItems_whenSingleItemKill_thenResetsModelAndBacksOff() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(1).withSmallestFailingChunk(2).withCpuTimeConsumption(100).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(1).withSmallestFailingChunk(2).withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100).build();
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
     // Act
@@ -153,7 +173,7 @@ private class AdaptiveConsumptionLearnerTest {
       .withSmallestFailingChunk(1)
       .withMaxExecutionAttempt(1)
       .withConsecutiveFailures(0)
-      .withCpuTimeConsumption(100)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
       .build();
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
@@ -170,7 +190,7 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenZeroMaxChunkSize_whenSingleItemKill_thenResetsModelAndBacksOff() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(0).withSmallestFailingChunk(0).withCpuTimeConsumption(100).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(0).withSmallestFailingChunk(0).withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100).build();
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
     // Act
@@ -186,7 +206,7 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenUnknownModel_whenSingleItemKill_thenResetsModelAndBacksOff() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(-1).withSmallestFailingChunk(0).withCpuTimeConsumption(100).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(-1).withSmallestFailingChunk(0).withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100).build();
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
     // Act
@@ -202,7 +222,7 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenFirstSingleItemKillOfLearnedModel_whenAdjustFromKill_thenInflatesWithoutBackoff() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(1).withSmallestFailingChunk(0).withCpuTimeConsumption(100).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(1).withSmallestFailingChunk(0).withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100).build();
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
     // Act
@@ -219,7 +239,7 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenPreviousFailureAtThreeItems_whenSingleItemKill_thenInflatesWithoutBackoff() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(5).withSmallestFailingChunk(3).withCpuTimeConsumption(100).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(5).withSmallestFailingChunk(3).withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100).build();
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
     // Act
@@ -235,7 +255,7 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenPreviousFailureAtOneItem_whenMultiItemKill_thenNoBackoff() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(5).withSmallestFailingChunk(1).withCpuTimeConsumption(100).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(5).withSmallestFailingChunk(1).withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100).build();
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
     // Act
@@ -255,7 +275,7 @@ private class AdaptiveConsumptionLearnerTest {
       .withMaxExecutionAttempt(3)
       .withConsecutiveFailures(3)
       .withMaxChunkSize(5)
-      .withCpuTimeConsumption(100)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
       .withKillBackoffUntil(KILLED_AT)
       .build();
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
@@ -280,7 +300,12 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenMaxAttemptsKill_whenAdjustFromKill_thenResetModel() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxExecutionAttempt(3).withConsecutiveFailures(3).withCpuTimeConsumption(100).withCpuTimePerItemConsumption(10).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription()
+      .withMaxExecutionAttempt(3)
+      .withConsecutiveFailures(3)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .build();
 
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
@@ -298,7 +323,12 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenKill_whenAdjustFromKillAndSafetyTooLow_thenResetModel() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withConsecutiveFailures(0).withCpuTimeConsumption(100).withCpuTimePerItemConsumption(10).withCpuTimeSafety(0.5).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription()
+      .withConsecutiveFailures(0)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .withConsumption(JobDescription__c.CpuTimeSafety__c, 0.5)
+      .build();
 
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
@@ -316,7 +346,11 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenKill_whenAdjustFromKill_thenInflateConsumptionModel() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withConsecutiveFailures(0).withCpuTimeConsumption(100).withCpuTimePerItemConsumption(10).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription()
+      .withConsecutiveFailures(0)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .build();
 
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
@@ -333,7 +367,7 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   static void givenColdStartBase_whenAdjustFromSuccessChunkOne_thenBaseSetToObservation() {
     // Arrange
-    final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription().withCpuTimeConsumption(0).build();
+    final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription().withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 0).build();
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(jobDescription);
     final LimitsUsage consumed = ApexJobTestFixture.aLimitsUsage().withCpuTime(120).build();
 
@@ -348,7 +382,12 @@ private class AdaptiveConsumptionLearnerTest {
   static void givenBase100_whenObserving150WithinThreshold_thenBaseBlendsToward115WithAlpha030() {
     // Arrange — alpha = 0.30 means new base = 0.30 * 150 + 0.70 * 100 = 115.
     // withSuccessStreak(3) bypasses the post-failure Math.max cooldown so we exercise EWMA directly.
-    final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription().withCpuTimeConsumption(100).withLearningRate(0.30).withVariationResetThreshold(1.0).withSuccessStreak(3).build();
+    final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription()
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withLearningRate(0.30)
+      .withVariationResetThreshold(1.0)
+      .withSuccessStreak(3)
+      .build();
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(jobDescription);
     final LimitsUsage consumed = ApexJobTestFixture.aLimitsUsage().withCpuTime(150).build();
 
@@ -364,7 +403,7 @@ private class AdaptiveConsumptionLearnerTest {
   static void givenSingleVariationAboveThreshold_whenAdjust_thenCounterIncrementedBaseUnchanged() {
     // Arrange — 100% variation, threshold 50%.
     final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription()
-      .withCpuTimeConsumption(100)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
       .withLearningRate(0.30)
       .withVariationResetThreshold(0.5)
       .withVariationResetCount(3)
@@ -385,8 +424,8 @@ private class AdaptiveConsumptionLearnerTest {
   static void givenCounterAtResetThresholdMinusOne_whenAnotherVariation_thenResetTriggered() {
     // Arrange — counter is already at 2; one more variation hits the reset threshold (3).
     final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription()
-      .withCpuTimeConsumption(100)
-      .withCpuTimePerItemConsumption(50)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 50)
       .withLearningRate(0.30)
       .withVariationResetThreshold(0.5)
       .withVariationResetCount(3)
@@ -409,7 +448,7 @@ private class AdaptiveConsumptionLearnerTest {
     // Arrange — counter at 1 from a prior variation; next observation is normal (10% variation, below threshold).
     // withSuccessStreak(3) ensures we're past the post-failure Math.max cooldown so EWMA blend fires.
     final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription()
-      .withCpuTimeConsumption(100)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
       .withLearningRate(0.30)
       .withVariationResetThreshold(1.0)
       .withVariationResetCount(3)
@@ -432,7 +471,7 @@ private class AdaptiveConsumptionLearnerTest {
     // Arrange — alpha = 0.30, repeated observations of 130 against starting base 100.
     // withSuccessStreak(3) ensures EWMA fires from iteration 1 instead of spending 3 iterations in Math.max cooldown.
     final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription()
-      .withCpuTimeConsumption(100)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
       .withLearningRate(0.30)
       .withVariationResetThreshold(1.0)
       .withVariationResetCount(3)
@@ -456,7 +495,7 @@ private class AdaptiveConsumptionLearnerTest {
     // Arrange — SuccessStreak (0) < KillCooldownCount (3) means the post-kill cooldown is active.
     // An observation LOWER than the inflated base must NOT blend downward — Math.max keeps the inflated value.
     final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription()
-      .withCpuTimeConsumption(110)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 110)
       .withLearningRate(0.30)
       .withVariationResetThreshold(1.0)
       .withSuccessStreak(0)
@@ -477,7 +516,7 @@ private class AdaptiveConsumptionLearnerTest {
     // Arrange — SuccessStreak (3) >= KillCooldownCount (3) means the cooldown has expired.
     // A lower observation must now blend via EWMA: 0.30 * 95 + 0.70 * 110 = 105.5.
     final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription()
-      .withCpuTimeConsumption(110)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 110)
       .withLearningRate(0.30)
       .withVariationResetThreshold(1.0)
       .withSuccessStreak(3)
@@ -498,7 +537,7 @@ private class AdaptiveConsumptionLearnerTest {
     // Arrange — with KillCooldownCount = 0, the guard `SuccessStreak < KillCooldownCount` is always false,
     // so EWMA applies on the very first success after a kill (no protective plateau).
     final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription()
-      .withCpuTimeConsumption(110)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 110)
       .withLearningRate(0.30)
       .withVariationResetThreshold(1.0)
       .withSuccessStreak(0)
@@ -543,7 +582,12 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenPerItemAtResolutionFloor_whenAdjustFromSuccess_thenCounterUnchangedAndBlended() {
     // Arrange — new per-item is 2 / 49, about +100 % relative, but the chunk-total deviation is about 1 ms.
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withCpuTimeConsumption(10).withCpuTimePerItemConsumption(0.0204).withSuccessStreak(3).withConsecutiveVariationCount(0).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription()
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 10)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 0.0204)
+      .withSuccessStreak(3)
+      .withConsecutiveVariationCount(0)
+      .build();
     final LimitsUsage consumed = ApexJobTestFixture.aLimitsUsage().withCpuTime(12).build();
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
@@ -558,7 +602,7 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenBaseAtResolutionFloor_whenAdjustFromSuccess_thenCounterUnchanged() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withCpuTimeConsumption(1).withSuccessStreak(3).withConsecutiveVariationCount(0).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 1).withSuccessStreak(3).withConsecutiveVariationCount(0).build();
     final LimitsUsage consumed = ApexJobTestFixture.aLimitsUsage().withCpuTime(2).build();
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
@@ -573,7 +617,12 @@ private class AdaptiveConsumptionLearnerTest {
   @IsTest
   private static void givenNullVariationThreshold_whenAdjustFromSuccess_thenDefaultThresholdApplies() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withCpuTimeConsumption(100).withVariationResetThreshold(null).withSuccessStreak(3).withConsecutiveVariationCount(0).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription()
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withVariationResetThreshold(null)
+      .withSuccessStreak(3)
+      .withConsecutiveVariationCount(0)
+      .build();
     final LimitsUsage consumed = ApexJobTestFixture.aLimitsUsage().withCpuTime(200).build();
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
@@ -588,8 +637,8 @@ private class AdaptiveConsumptionLearnerTest {
   private static void givenPerItemDriftSmallPerItemButLargeOverChunk_whenAdjustFromSuccess_thenCountsVariation() {
     // Arrange — per-item deviation is about 0.2 ms (below the floor), about 10 ms across the 49 extra items (above it).
     final JobDescription__c job = ApexJobTestFixture.aJobDescription()
-      .withCpuTimeConsumption(100)
-      .withCpuTimePerItemConsumption(0.1)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 0.1)
       .withVariationResetThreshold(0.3)
       .withSuccessStreak(3)
       .withConsecutiveVariationCount(0)

@@ -16,7 +16,12 @@ private class AdaptiveChunkCalculatorTest {
   @IsTest
   private static void givenJobWithLimits_whenGetMaxPossible_thenCalculateCorrectly() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(100).withCpuTimeConsumption(100).withCpuTimePerItemConsumption(10).withCpuTimeSafety(0.9).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription()
+      .withMaxChunkSize(100)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .withConsumption(JobDescription__c.CpuTimeSafety__c, 0.9)
+      .build();
 
     final Mock limitServiceMock = Mock.forType(LimitService.class);
     limitServiceMock.spyOn('getAvailableLimits').returns(ApexJobTestFixture.aLimitsUsage().withCpuTime(500).build());
@@ -37,9 +42,9 @@ private class AdaptiveChunkCalculatorTest {
     final JobDescription__c job = ApexJobTestFixture.aJobDescription()
       .withMaxChunkSize(100)
       .withSmallestFailingChunk(20)
-      .withCpuTimeConsumption(100)
-      .withCpuTimePerItemConsumption(10)
-      .withCpuTimeSafety(0.9)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .withConsumption(JobDescription__c.CpuTimeSafety__c, 0.9)
       .build();
 
     final Mock limitServiceMock = Mock.forType(LimitService.class);
@@ -58,7 +63,11 @@ private class AdaptiveChunkCalculatorTest {
   @IsTest
   private static void givenBaseExceedsLimits_whenGetMaxPossible_thenReturn0() {
     // Arrange
-    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(100).withCpuTimeConsumption(600).withCpuTimePerItemConsumption(10).build();
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription()
+      .withMaxChunkSize(100)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 600)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .build();
 
     final Mock limitServiceMock = Mock.forType(LimitService.class);
     limitServiceMock.spyOn('getAvailableLimits').returns(ApexJobTestFixture.aLimitsUsage().withCpuTime(500).build());
@@ -79,9 +88,9 @@ private class AdaptiveChunkCalculatorTest {
     final JobDescription__c job = ApexJobTestFixture.aJobDescription()
       .withMaxChunkSize(100)
       .withMaxExecutionsPerMinute(0)
-      .withCpuTimeConsumption(100)
-      .withCpuTimePerItemConsumption(10)
-      .withCpuTimeSafety(0.9)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .withConsumption(JobDescription__c.CpuTimeSafety__c, 0.9)
       .build();
 
     final Mock limitServiceMock = Mock.forType(LimitService.class);
@@ -104,9 +113,9 @@ private class AdaptiveChunkCalculatorTest {
       .withMaxChunkSize(100)
       .withMaxExecutionsPerMinute(20)
       .withRateLog((now - 5000) + ':15;')
-      .withCpuTimeConsumption(100)
-      .withCpuTimePerItemConsumption(10)
-      .withCpuTimeSafety(0.9)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .withConsumption(JobDescription__c.CpuTimeSafety__c, 0.9)
       .build();
 
     final Mock limitServiceMock = Mock.forType(LimitService.class);
@@ -129,9 +138,9 @@ private class AdaptiveChunkCalculatorTest {
       .withMaxChunkSize(100)
       .withMaxExecutionsPerMinute(20)
       .withRateLog((now - 61000) + ':20;')
-      .withCpuTimeConsumption(100)
-      .withCpuTimePerItemConsumption(10)
-      .withCpuTimeSafety(0.9)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .withConsumption(JobDescription__c.CpuTimeSafety__c, 0.9)
       .build();
 
     final Mock limitServiceMock = Mock.forType(LimitService.class);
@@ -152,9 +161,9 @@ private class AdaptiveChunkCalculatorTest {
     final JobDescription__c job = ApexJobTestFixture.aJobDescription()
       .withMaxChunkSize(100)
       .withMaxExecutionsPerMinute(3)
-      .withCpuTimeConsumption(100)
-      .withCpuTimePerItemConsumption(10)
-      .withCpuTimeSafety(0.9)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .withConsumption(JobDescription__c.CpuTimeSafety__c, 0.9)
       .build();
 
     final Mock limitServiceMock = Mock.forType(LimitService.class);
@@ -177,9 +186,9 @@ private class AdaptiveChunkCalculatorTest {
       .withMaxChunkSize(100)
       .withMaxExecutionsPerMinute(10)
       .withRateLog((now - 5000) + ':15;')
-      .withCpuTimeConsumption(100)
-      .withCpuTimePerItemConsumption(10)
-      .withCpuTimeSafety(0.9)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .withConsumption(JobDescription__c.CpuTimeSafety__c, 0.9)
       .build();
 
     final Mock limitServiceMock = Mock.forType(LimitService.class);
@@ -201,9 +210,9 @@ private class AdaptiveChunkCalculatorTest {
       .withMaxChunkSize(100)
       .withMaxExecutionsPerMinute(10)
       .withRateLog(null)
-      .withCpuTimeConsumption(100)
-      .withCpuTimePerItemConsumption(10)
-      .withCpuTimeSafety(0.9)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .withConsumption(JobDescription__c.CpuTimeSafety__c, 0.9)
       .build();
 
     final Mock limitServiceMock = Mock.forType(LimitService.class);
@@ -226,9 +235,9 @@ private class AdaptiveChunkCalculatorTest {
       .withMaxChunkSize(100)
       .withMaxExecutionsPerMinute(10)
       .withRateLog((now - 61000) + ':1;' + (now - 2000) + ':9;')
-      .withCpuTimeConsumption(100)
-      .withCpuTimePerItemConsumption(10)
-      .withCpuTimeSafety(0.9)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .withConsumption(JobDescription__c.CpuTimeSafety__c, 0.9)
       .build();
 
     final Mock limitServiceMock = Mock.forType(LimitService.class);

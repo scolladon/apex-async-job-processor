@@ -131,33 +131,8 @@ public class ApexJobTestFixture {
       return this;
     }
 
-    public JobDescriptionBuilder withBaseConsumption(final Schema.SObjectField field, final Decimal value) {
+    public JobDescriptionBuilder withConsumption(final Schema.SObjectField field, final Decimal value) {
       this.record.put(field, value);
-      return this;
-    }
-
-    public JobDescriptionBuilder withCpuTimeConsumption(final Integer value) {
-      this.record.CpuTimeBaseConsumption__c = value;
-      return this;
-    }
-
-    public JobDescriptionBuilder withHeapSizeConsumption(final Integer value) {
-      this.record.HeapSizeBaseConsumption__c = value;
-      return this;
-    }
-
-    public JobDescriptionBuilder withCalloutConsumption(final Integer value) {
-      this.record.CalloutBaseConsumption__c = value;
-      return this;
-    }
-
-    public JobDescriptionBuilder withCpuTimePerItemConsumption(final Decimal value) {
-      this.record.CpuTimePerItemConsumption__c = value;
-      return this;
-    }
-
-    public JobDescriptionBuilder withCpuTimeSafety(final Decimal value) {
-      this.record.CpuTimeSafety__c = value;
       return this;
     }
 
