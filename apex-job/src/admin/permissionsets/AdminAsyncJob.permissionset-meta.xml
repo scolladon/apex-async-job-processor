@@ -192,12 +192,12 @@
     </fieldPermissions>
     <fieldPermissions>
         <editable>true</editable>
-        <field>JobDescription__c.KillCooldownCount__c</field>
+        <field>JobDescription__c.KillBackoffUntil__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
         <editable>true</editable>
-        <field>JobDescription__c.KillBackoffUntil__c</field>
+        <field>JobDescription__c.KillCooldownCount__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
