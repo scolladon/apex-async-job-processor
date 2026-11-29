@@ -8,6 +8,7 @@ public class ApexJobTestMock {
   public JobRepository repositoryStub { get; private set; }
   public JobExecutorSpawner spawnerStub { get; private set; }
   public JobExecutorService executorServiceStub { get; private set; }
+  public ExecutorLease executorLeaseStub { get; private set; }
   public JobExecutorFinalizerAttacher finalizerAttacherStub { get; private set; }
   public ApexJobConfigService configServiceStub { get; private set; }
   public LimitService limitServiceStub { get; private set; }
@@ -48,6 +49,10 @@ public class ApexJobTestMock {
   public MethodSpy isProcessingSpy { get; private set; }
   public MethodSpy enqueueContinuationSpy { get; private set; }
   public MethodSpy enqueueIdleContinuationSpy { get; private set; }
+  public MethodSpy getExecutorLeaseSpy { get; private set; }
+  public MethodSpy holdForSpy { get; private set; }
+  public MethodSpy releaseForSpy { get; private set; }
+  public MethodSpy isHeldByOtherThanSpy { get; private set; }
   public MethodSpy parseSpy { get; private set; }
 
   public ApexJobTestMock() {
@@ -80,8 +85,11 @@ public class ApexJobTestMock {
   }
 
   private void stubRunGuards(final Mock factoryMock) {
-    factoryMock.spyOn('getSpawner').returns(this.stubSpawner());
+    this.spawnerSpy = factoryMock.spyOn('getSpawner');
+    this.spawnerSpy.returns(this.stubSpawner());
     factoryMock.spyOn('getExecutorService').returns(this.stubExecutorService());
+    this.getExecutorLeaseSpy = factoryMock.spyOn('getExecutorLease');
+    this.getExecutorLeaseSpy.returns(this.stubExecutorLease());
   }
 
   private void stubLearningCollaborators(final Mock factoryMock) {
@@ -129,6 +137,15 @@ public class ApexJobTestMock {
     this.isProcessingSpy = executorServiceMock.spyOn('isProcessing');
     this.executorServiceStub = (JobExecutorService) executorServiceMock.stub;
     return this.executorServiceStub;
+  }
+
+  private ExecutorLease stubExecutorLease() {
+    final Mock executorLeaseMock = Mock.forType(ExecutorLease.class);
+    this.holdForSpy = executorLeaseMock.spyOn('holdFor');
+    this.releaseForSpy = executorLeaseMock.spyOn('releaseFor');
+    this.isHeldByOtherThanSpy = executorLeaseMock.spyOn('isHeldByOtherThan');
+    this.executorLeaseStub = (ExecutorLease) executorLeaseMock.stub;
+    return this.executorLeaseStub;
   }
 
   private JobExecutorFinalizerAttacher stubFinalizerAttacher() {
