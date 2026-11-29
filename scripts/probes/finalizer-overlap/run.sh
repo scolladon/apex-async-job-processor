@@ -10,6 +10,12 @@ readonly RUN_SECONDS="${RUN_SECONDS:-180}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly HERE
 readonly MARKER="OverlapProbe:"
+RUN_ID="$(date +%s)"
+readonly RUN_ID
+readonly RUN_MARKER="${MARKER}probe-${RUN_ID}-"
+readonly INCONCLUSIVE_STATUS=3
+# shellcheck source=scratch-org-guard.sh
+source "$HERE/scratch-org-guard.sh"
 
 usage() {
   echo "Usage: $0 [--check] <org>" >&2
@@ -76,12 +82,12 @@ log_sum() {
 }
 
 account_count() {
-  soql "SELECT COUNT() FROM Account WHERE Name LIKE '${MARKER}%'" |
+  soql "SELECT COUNT() FROM Account WHERE Name LIKE '${RUN_MARKER}%'" |
     node -e 'console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).result.totalSize)'
 }
 
 duplicated_arguments() {
-  soql "SELECT Name FROM Account WHERE Name LIKE '${MARKER}%'" |
+  soql "SELECT Name FROM Account WHERE Name LIKE '${RUN_MARKER}%'" |
     node -e '
       const records = JSON.parse(require("fs").readFileSync(0, "utf8")).result.records;
       const counts = {};
@@ -92,17 +98,37 @@ duplicated_arguments() {
       for (const [arg, n] of Object.entries(counts)) if (n > 1) console.log(arg + " x" + n);'
 }
 
+CLEANED=""
 cleanup_org() {
+  [[ -z "$CLEANED" ]] || return 0
+  CLEANED="yes"
   apex_inline "ApexJobConfig__c orgConfig = ApexJobConfig__c.getOrgDefaults();
 update as user new ApexJobConfig__c(Id = orgConfig.Id, Enabled__c = false);"
   (cd "$WORK" && sf project delete source -o "$ORG" --no-prompt -d force-app -w 20 >/dev/null 2>&1) \
     || echo "Could not remove the probe metadata: delete the throwaway org." >&2
 }
 
+# The lease fields exist only once the executor lease has landed; on older code the sample is skipped.
+lease_supported() {
+  sf sobject describe -o "$ORG" -s ApexJobConfig__c --json |
+    node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")).result; process.exit(d.fields.some((f) => f.name === "ExecutorLeaseJobId__c") ? 0 : 1);'
+}
+
+# Inserts the wake-up request and, when the lease exists, samples it in the same transaction.
+wake_up() {
+  local file="$WORK/wake.apex" sample=""
+  if lease_supported; then
+    sample="System.debug(LoggingLevel.ERROR, 'LEASE_AT_WAKE=' + ApexJobConfig__c.getOrgDefaults().ExecutorLeaseJobId__c);"
+  fi
+  printf '%s\n' "ApexJobManager.request().forProcessor('OverlapProbeProcessor').payload('probe-${RUN_ID}-wake').save();" "$sample" >"$file"
+  sf apex run -o "$ORG" -f "$file" | grep -o 'LEASE_AT_WAKE=[^|]*' | head -1 || true
+}
+
 deploy_probe() {
   (cd "$WORK" && sf project deploy start "$@" -d force-app -o "$ORG" -w 20)
 }
 
+require_scratch_org "$ORG"
 build_project
 
 if [[ -n "$CHECK_ONLY" ]]; then
@@ -111,9 +137,12 @@ if [[ -n "$CHECK_ONLY" ]]; then
 fi
 
 deploy_probe
-sf apex run -o "$ORG" -f "$HERE/setup.apex" >/dev/null
+trap 'cleanup_org; rm -rf "$WORK"' EXIT
+sed "s/__RUN_ID__/${RUN_ID}/" "$HERE/setup.apex" >"$WORK/setup.apex"
+sf apex run -o "$ORG" -f "$WORK/setup.apex" >/dev/null
 sleep "$WAKE_UP_AFTER_SECONDS"
-apex_inline "ApexJobManager.request().forProcessor('OverlapProbeProcessor').payload('probe-wake').save();"
+LEASE_AT_WAKE="$(wake_up)"
+echo "Wake-up sample: ${LEASE_AT_WAKE:-no lease field (code before the executor lease)}"
 
 sleep "$LOG_CHECK_AFTER_SECONDS"
 LOGGED_ITEMS="$(log_sum)"
@@ -137,5 +166,9 @@ fi
 if [[ -n "$DUPLICATES" ]]; then
   echo "RED: a request ran more than once"
   STATUS=1
+fi
+if [[ "$STATUS" -eq 0 && "$LEASE_AT_WAKE" == "LEASE_AT_WAKE=null" ]]; then
+  echo "INCONCLUSIVE: no lease was held at the wake-up, so it missed the Finalizer window; run again"
+  STATUS="$INCONCLUSIVE_STATUS"
 fi
 exit "$STATUS"

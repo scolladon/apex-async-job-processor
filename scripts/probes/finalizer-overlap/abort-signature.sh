@@ -16,6 +16,11 @@ readonly MARKER="ABORT_PROBE"
   exit 2
 }
 readonly ORG="$1"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly HERE
+# shellcheck source=scratch-org-guard.sh
+source "$HERE/scratch-org-guard.sh"
+require_scratch_org "$ORG"
 
 WORK="$(mktemp -d)"
 readonly WORK

@@ -6,7 +6,7 @@ The parent Queueable reads `Completed` while its Finalizer is still pending. A w
 
 ## Safety
 
-Run it against a throwaway scratch org only. Never run it on a dev hub or a production org: it deploys a trigger on `JobDescription__c` that adds about 7 s to every description update, inserts Accounts, and enables then disables the engine.
+Run it against a throwaway scratch org only. Both probes refuse any org that is not a scratch org (`scratch-org-guard.sh`). Never run it on a dev hub or a production org: it deploys a trigger on `JobDescription__c` that adds about 7 s to every description update, inserts Accounts, and enables then disables the engine.
 
 Expected result:
 
@@ -32,7 +32,9 @@ The script deploys the probe processor and trigger from its own folder (outside 
 - at `LOG_CHECK_AFTER_SECONDS`: the sum of items in the description's `RateLog__c` against the count of probe Accounts. A difference is a lost entry.
 - at `RUN_SECONDS`: the executor `AsyncApexJob` rows, and any request argument that produced more than one Account (a duplicate execution).
 
-It exits 1 on a lost entry or a duplicate execution, else 0. It then disables the engine (`Enabled__c` only) and removes the probe metadata it deployed.
+It exits 1 on a lost entry or a duplicate execution, else 0. On code that has the executor lease, the wake-up transaction also samples the lease: when no lease was held, the wake-up missed the Finalizer window, and a clean run exits 3 (inconclusive) instead of 0; run it again. It then disables the engine (`Enabled__c` only) and removes the probe metadata it deployed, also when a step fails.
+
+Each run tags its payloads and Accounts with its own run id, so several runs in the same org do not see each other's Accounts.
 
 ## Knobs
 
