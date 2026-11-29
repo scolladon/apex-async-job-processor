@@ -103,7 +103,8 @@ cleanup_org() {
   [[ -z "$CLEANED" ]] || return 0
   CLEANED="yes"
   apex_inline "ApexJobConfig__c orgConfig = ApexJobConfig__c.getOrgDefaults();
-update as user new ApexJobConfig__c(Id = orgConfig.Id, Enabled__c = false);"
+update as user new ApexJobConfig__c(Id = orgConfig.Id, Enabled__c = false);" \
+    || echo "Could not disable the engine: disable it by hand or delete the throwaway org." >&2
   (cd "$WORK" && sf project delete source -o "$ORG" --no-prompt -d force-app -w 20 >/dev/null 2>&1) \
     || echo "Could not remove the probe metadata: delete the throwaway org." >&2
 }
@@ -121,7 +122,8 @@ wake_up() {
     sample="System.debug(LoggingLevel.ERROR, 'LEASE_AT_WAKE=' + ApexJobConfig__c.getOrgDefaults().ExecutorLeaseJobId__c);"
   fi
   printf '%s\n' "ApexJobManager.request().forProcessor('OverlapProbeProcessor').payload('probe-${RUN_ID}-wake').save();" "$sample" >"$file"
-  sf apex run -o "$ORG" -f "$file" | grep -o 'LEASE_AT_WAKE=[^|]*' | head -1 || true
+  # the output echoes the source too: read the value from the USER_DEBUG line only
+  sf apex run -o "$ORG" -f "$file" | grep 'USER_DEBUG' | grep -o 'LEASE_AT_WAKE=[^|]*' | head -1 || true
 }
 
 deploy_probe() {

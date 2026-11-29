@@ -48,7 +48,8 @@ run_apex() {
   local file="$WORK/step.apex" out="$WORK/step.out"
   printf '%s\n' "$1" >"$file"
   sf apex run -o "$ORG" -f "$file" >"$out"
-  grep -o "${MARKER} .*" "$out" || true
+  # the output echoes the source too: read the marker from the USER_DEBUG line only
+  grep 'USER_DEBUG' "$out" | grep -o "${MARKER} .*" || true
 }
 
 # Prints "ENQUEUED <id>" or "DUPLICATE"; records the id for the final abort.
