@@ -303,6 +303,7 @@ private class JobExecutorQueueableSpawnerTest {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
+    mocks.isRunningSpy.returns(true);
     mocks.isHeldByOtherThanSpy.returns(false);
     mocks.isProcessingSpy.returns(false);
     mocks.getEnqueueDelayInMinutesSpy.returns(1);

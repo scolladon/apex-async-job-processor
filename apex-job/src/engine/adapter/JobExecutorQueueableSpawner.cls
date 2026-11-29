@@ -37,7 +37,8 @@ public without sharing class JobExecutorQueueableSpawner implements JobExecutorS
   }
 
   public Id enqueueContinuation(final Id parentJobId) {
-    // while the parent's lease is fresh every Processing executor is a yielder: waiting on it would stall the chain
+    // while the parent's lease is fresh every Processing executor is a yielder: waiting on it would stall the chain;
+    // without a lease (residual paths) the start check still makes the continuation yield to a real runner
     if (this.cannotEnqueue() || this.executorLease().isHeldByOtherThan(parentJobId) == true) {
       return null;
     }
