@@ -23,7 +23,7 @@ private class AsyncApexJobExecutorTest {
   }
 
   @IsTest
-  static void givenFinalizerContext_whenExecuteWithRemainingJobs_thenExecuteAndReenqueueWith0Delay() {
+  static void givenFinalizerContext_whenExecuteWithRemainingJobs_thenExecuteAndEnqueueContinuation() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
@@ -42,7 +42,7 @@ private class AsyncApexJobExecutorTest {
   }
 
   @IsTest
-  static void givenFinalizerContext_whenExecuteWithoutRemainingJobs_thenExecuteAndReenqueueWithDelay() {
+  static void givenFinalizerContext_whenExecuteWithoutRemainingJobs_thenExecuteAndEnqueueIdleContinuation() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
@@ -95,7 +95,7 @@ private class AsyncApexJobExecutorTest {
   }
 
   @IsTest
-  static void givenExecutedResultsAndRecordingThrows_whenFinalizerRuns_thenReenqueueWithIdleDelay() {
+  static void givenExecutedResultsAndRecordingThrows_whenFinalizerRuns_thenEnqueueIdleContinuation() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
@@ -466,7 +466,7 @@ private class AsyncApexJobExecutorTest {
   }
 
   @IsTest
-  static void givenNoResultAndNoPointer_whenFinalizerRunsWithUnhandledException_thenRecordsNothingAndReenqueuesWithIdleDelay() {
+  static void givenNoResultAndNoPointer_whenFinalizerRunsWithUnhandledException_thenRecordsNothingAndEnqueuesIdleContinuation() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
