@@ -11,6 +11,10 @@ public without sharing class ApexJobConstant {
 
   public static final Integer MINUTES_PER_HOUR = 60;
   public static final Integer WATCHER_INTERVAL_MINUTES = 5;
+  public static final Integer DEFAULT_IDLE_ENQUEUE_DELAY_IN_MINUTES = 1;
+  public static final Integer EXECUTOR_LEASE_GRACE_MINUTES = DEFAULT_IDLE_ENQUEUE_DELAY_IN_MINUTES;
+  public static final Integer ENGINE_RESERVED_DML_STATEMENTS = 1;
+  public static final Integer ENGINE_RESERVED_DML_ROWS = 1;
   public static final Integer KILL_BACKOFF_MINUTES = 5;
 
   public static final Decimal DEFAULT_LEARNING_RATE = 0.30;

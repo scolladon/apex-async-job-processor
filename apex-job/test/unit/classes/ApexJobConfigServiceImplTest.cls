@@ -1,6 +1,22 @@
 @IsTest
 private class ApexJobConfigServiceImplTest {
   @IsTest
+  static void givenOrgDefaultsWithLease_whenGetConfig_thenReturnsLeaseFields() {
+    // Arrange
+    final Id leaseJobId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
+    final Datetime leaseSince = Datetime.newInstanceGmt(2026, 1, 2, 3, 4, 5);
+    insert as system new ApexJobConfig__c(Enabled__c = true, ExecutorLeaseJobId__c = leaseJobId, ExecutorLeaseSince__c = leaseSince);
+    final ApexJobConfigService sut = new ApexJobConfigServiceImpl();
+
+    // Act
+    final ApexJobConfig__c result = sut.getConfig();
+
+    // Assert
+    Assert.areEqual(String.valueOf(leaseJobId), result.ExecutorLeaseJobId__c, 'The lease job id should round-trip');
+    Assert.areEqual(leaseSince, result.ExecutorLeaseSince__c, 'The lease start should round-trip');
+  }
+
+  @IsTest
   static void givenSystemEnabled_whenIsSystemEnabled_thenReturnsTrue() {
     // Arrange
     final ApexJobConfig__c config = new ApexJobConfig__c(Enabled__c = true);
