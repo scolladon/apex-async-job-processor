@@ -127,4 +127,33 @@ private class LimitServiceImplTest {
     // Allow for ±10ms difference due to rounding and computing
     Assert.isTrue(expectedCpuTime - result.cpuTime <= 10, 'CPU time should be approximately reduced by the AVAILABLE_LIMITS_BUFFER. Expected: ' + expectedCpuTime + ', Actual: ' + result.cpuTime);
   }
+
+  @IsTest
+  static void givenFreshTransaction_whenGetAvailableLimits_thenReservesOneDmlStatementAndRow() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+
+    // Act
+    final LimitsUsage result = sut.getAvailableLimits();
+
+    // Assert
+    Assert.areEqual(
+      Limits.getLimitDmlStatements() - Limits.getDmlStatements() - ApexJobConstant.ENGINE_RESERVED_DML_STATEMENTS,
+      result.dmlStatements,
+      'One DML statement should be reserved for the engine'
+    );
+    Assert.areEqual(Limits.getLimitDmlRows() - Limits.getDmlRows() - ApexJobConstant.ENGINE_RESERVED_DML_ROWS, result.dmlRows, 'One DML row should be reserved for the engine');
+  }
+
+  @IsTest
+  static void givenFreshTransaction_whenHasDmlRoom_thenTrue() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+
+    // Act
+    final Boolean result = sut.hasDmlRoom();
+
+    // Assert
+    Assert.isTrue(result, 'A fresh transaction should have DML room');
+  }
 }

@@ -56,8 +56,8 @@ public with sharing class LimitServiceImpl implements LimitService {
     result.callout = Limits.getLimitCallouts() - Limits.getCallouts();
     result.calloutTime = MAX_CALLOUT_TIME_IN_MS - LimitServiceImpl.totalCalloutTimeConsumedInMs;
     result.publishImmediateDml = Limits.getLimitPublishImmediateDml() - Limits.getPublishImmediateDml();
-    result.dmlRows = Limits.getLimitDmlRows() - Limits.getDmlRows();
-    result.dmlStatements = Limits.getLimitDmlStatements() - Limits.getDmlStatements();
+    result.dmlRows = Limits.getLimitDmlRows() - Limits.getDmlRows() - ApexJobConstant.ENGINE_RESERVED_DML_ROWS;
+    result.dmlStatements = Limits.getLimitDmlStatements() - Limits.getDmlStatements() - ApexJobConstant.ENGINE_RESERVED_DML_STATEMENTS;
     result.queryRows = Limits.getLimitQueryRows() - Limits.getQueryRows();
     result.queries = Limits.getLimitQueries() - Limits.getQueries();
     result.soslQueries = Limits.getLimitSoslQueries() - Limits.getSoslQueries();
@@ -70,6 +70,10 @@ public with sharing class LimitServiceImpl implements LimitService {
     result.queryLocatorRows = Limits.getLimitQueryLocatorRows() - Limits.getQueryLocatorRows();
     result.queueableJobs = Limits.getLimitQueueableJobs() - Limits.getQueueableJobs();
     return result;
+  }
+
+  public Boolean hasDmlRoom() {
+    return Limits.getDmlStatements() < Limits.getLimitDmlStatements() && Limits.getDmlRows() < Limits.getLimitDmlRows();
   }
 
   private LimitsUsage getConsumedLimits() {

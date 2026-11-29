@@ -38,6 +38,8 @@ public class ApexJobTestMock {
   public MethodSpy startSnapshotSpy { get; private set; }
   public MethodSpy stopSnapshotSpy { get; private set; }
   public MethodSpy getAvailableLimitsSpy { get; private set; }
+  public MethodSpy hasDmlRoomSpy { get; private set; }
+  public MethodSpy getConfigSpy { get; private set; }
   public MethodSpy getMaxPossibleSpy { get; private set; }
   public MethodSpy adjustFromSuccessSpy { get; private set; }
   public MethodSpy adjustFromFailureSpy { get; private set; }
@@ -134,6 +136,7 @@ public class ApexJobTestMock {
     final Mock configServiceMock = Mock.forType(ApexJobConfigService.class);
     this.isSystemEnabledSpy = configServiceMock.spyOn('isSystemEnabled');
     this.getEnqueueDelayInMinutesSpy = configServiceMock.spyOn('getEnqueueDelayInMinutes');
+    this.getConfigSpy = configServiceMock.spyOn('getConfig');
     this.configServiceStub = (ApexJobConfigService) configServiceMock.stub;
     return this.configServiceStub;
   }
@@ -143,6 +146,7 @@ public class ApexJobTestMock {
     this.startSnapshotSpy = limitServiceMock.spyOn('startSnapshot');
     this.stopSnapshotSpy = limitServiceMock.spyOn('stopSnapshot');
     this.getAvailableLimitsSpy = limitServiceMock.spyOn('getAvailableLimits');
+    this.hasDmlRoomSpy = limitServiceMock.spyOn('hasDmlRoom');
     this.limitServiceStub = (LimitService) limitServiceMock.stub;
     return this.limitServiceStub;
   }
