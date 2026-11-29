@@ -33,7 +33,8 @@ private class JobExecutedTest {
     final JobExecuted sut = new JobExecuted(mocks.factoryStub, jobExecutable, jobResult);
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.areEqual(ApexJobStatus.SUCCESS.name(), jobRequest.Status__c, 'Job request status should be SUCCESS');
@@ -74,7 +75,8 @@ private class JobExecutedTest {
     final JobExecuted sut = new JobExecuted(mocks.factoryStub, jobExecutable, jobResult);
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.areEqual(ApexJobStatus.FAILURE.name(), jobRequest.Status__c, 'Job request status should be FAILURE');
@@ -115,7 +117,8 @@ private class JobExecutedTest {
     final JobExecuted sut = new JobExecuted(mocks.factoryStub, jobExecutable, jobResult);
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.areEqual(ApexJobStatus.KILLED.name(), jobRequest.Status__c, 'Job request status should be KILLED');
@@ -156,7 +159,8 @@ private class JobExecutedTest {
     final JobExecuted sut = new JobExecuted(mocks.factoryStub, jobExecutable, jobResult);
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.areEqual(ApexJobStatus.ABORTED.name(), jobRequest.Status__c, 'Job request status should be ABORTED');
@@ -211,7 +215,8 @@ private class JobExecutedTest {
     final JobExecuted sut = new JobExecuted(mocks.factoryStub, jobExecutable, jobResult);
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     for (JobRequest__c jobRequest : jobRequests) {
@@ -250,7 +255,8 @@ private class JobExecutedTest {
     final JobExecuted sut = new JobExecuted(mocks.factoryStub, jobExecutable, jobResult);
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.areEqual(ApexJobStatus.ABORTED.name(), jobRequest.Status__c, 'Job request status should be ABORTED');
@@ -290,7 +296,8 @@ private class JobExecutedTest {
     final JobExecuted sut = new JobExecuted(mocks.factoryStub, jobExecutable, jobResult);
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.areEqual(ApexJobStatus.READY.name(), jobRequest.Status__c, 'Job request status should be READY');
@@ -326,7 +333,8 @@ private class JobExecutedTest {
     final JobExecuted sut = new JobExecuted(mocks.factoryStub, jobExecutable, jobResult);
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     final Long endMs = jobDescription.LastExecutionDateTime__c.getTime();
@@ -360,7 +368,8 @@ private class JobExecutedTest {
     final JobExecuted sut = new JobExecuted(mocks.factoryStub, jobExecutable, jobResult);
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     final Long endMs = jobDescription.LastExecutionDateTime__c.getTime();
@@ -390,7 +399,8 @@ private class JobExecutedTest {
     final JobExecuted sut = new JobExecuted(mocks.factoryStub, jobExecutable, jobResult);
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     final Long endMs = jobDescription.LastExecutionDateTime__c.getTime();
@@ -414,7 +424,8 @@ private class JobExecutedTest {
     final JobExecuted sut = buildCompletedRun(mocks, attachDescription(jobDescription, new List<JobRequest__c>{ jobRequest }), buildMeasuredResult(ApexJobStatus.SUCCESS));
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     final Long hintMs = jobDescription.RateBlockedUntil__c.getTime();
@@ -437,7 +448,8 @@ private class JobExecutedTest {
     final JobExecuted sut = buildCompletedRun(mocks, attachDescription(jobDescription, new List<JobRequest__c>{ jobRequest }), buildMeasuredResult(ApexJobStatus.SUCCESS));
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.isNull(jobDescription.RateBlockedUntil__c, 'Hint should be cleared when budget remains');
@@ -464,7 +476,8 @@ private class JobExecutedTest {
     final JobExecuted sut = new JobExecuted(mocks.factoryStub, jobExecutable, jobResult);
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.areEqual(0, jobDescription.ExecutionsInCurrentWindow__c, 'Counter should remain 0 when rate limiting is disabled');
@@ -491,7 +504,8 @@ private class JobExecutedTest {
     final JobExecuted sut = new JobExecuted(mocks.factoryStub, jobExecutable, jobResult);
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.areEqual(ApexJobStatus.MALFORMED_ARGUMENT.name(), malformedRequest.Status__c, 'Malformed request must be terminal-failed with MALFORMED_ARGUMENT status');
@@ -514,7 +528,8 @@ private class JobExecutedTest {
     final JobExecuted sut = new JobExecuted(mocks.factoryStub, jobExecutable, jobResult);
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Expect.that(mocks.adjustFromSuccessSpy).hasNotBeenCalled();
@@ -533,7 +548,8 @@ private class JobExecutedTest {
       .rolledBackBy(FAILED_JOB_ID, new JobExecuted.RollbackCause(new TestException(CAUSE_MESSAGE)));
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.areEqual(ApexJobStatus.READY.name(), jobRequest.Status__c, 'Status must stay READY');
@@ -551,7 +567,8 @@ private class JobExecutedTest {
       .rolledBackBy(FAILED_JOB_ID, new JobExecuted.RollbackCause(new TestException(CAUSE_MESSAGE)));
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     final String message = jobRequest.LastExecutionMessage__c;
@@ -572,7 +589,8 @@ private class JobExecutedTest {
       .rolledBackBy(FAILED_JOB_ID, new JobExecuted.RollbackCause(new TestException(CAUSE_MESSAGE)));
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.isNull(jobRequest.WaitTime__c, 'Wait time untouched');
@@ -593,7 +611,8 @@ private class JobExecutedTest {
       .rolledBackBy(FAILED_JOB_ID, new JobExecuted.RollbackCause(new TestException('x'.repeat(LAST_EXECUTION_MESSAGE_LENGTH))));
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.areEqual(LAST_EXECUTION_MESSAGE_LENGTH, jobRequest.LastExecutionMessage__c.length(), 'Message must be truncated to the field length');
@@ -666,7 +685,8 @@ private class JobExecutedTest {
       .rolledBackBy(FAILED_JOB_ID, new JobExecuted.RollbackCause(new TestException(CAUSE_MESSAGE)));
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Expect.that(mocks.adjustFromSuccessSpy).hasBeenCalledWith(result.consumedLimits, 1);
@@ -684,7 +704,8 @@ private class JobExecutedTest {
       .rolledBackBy(FAILED_JOB_ID, new JobExecuted.RollbackCause(new TestException(CAUSE_MESSAGE)));
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Expect.that(mocks.adjustFromFailureSpy).hasBeenCalledWith(result.consumedLimits, 1);
@@ -705,7 +726,8 @@ private class JobExecutedTest {
       .rolledBackBy(FAILED_JOB_ID, new JobExecuted.RollbackCause(new TestException(CAUSE_MESSAGE)));
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.areEqual(ApexJobStatus.READY.name(), jobRequest.Status__c, 'Malformed row must not be marked terminal');
@@ -731,7 +753,8 @@ private class JobExecutedTest {
       .rolledBackBy(FAILED_JOB_ID, new JobExecuted.RollbackCause(new TestException(CAUSE_MESSAGE)));
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.areEqual(jobDescription.LastExecutionDateTime__c.getTime() + ':1;', jobDescription.RateLog__c, 'Rolled back chunk should be logged');
@@ -753,7 +776,8 @@ private class JobExecutedTest {
     final JobExecuted sut = buildCompletedRun(mocks, attachDescription(jobDescription, new List<JobRequest__c>{ jobRequest }), jobResult);
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.areEqual(jobDescription.LastExecutionDateTime__c.getTime() + ':1;', jobDescription.RateLog__c, 'Killed chunk should be logged');
@@ -769,7 +793,8 @@ private class JobExecutedTest {
     sut.rolledBackBy(FAILED_JOB_ID, new JobExecuted.RollbackCause(new TestException(CAUSE_MESSAGE)));
 
     // Act
-    sut.stageExecution();
+    sut.stageOutcomeOn(sut.jobDescription);
+    sut.stageLearning();
 
     // Assert
     Assert.areEqual(ApexJobStatus.SUCCESS.name(), jobRequest.Status__c, 'Original entry must still complete the request');

@@ -185,7 +185,7 @@ private class AsyncApexJobExecutorTest {
     final List<JobExecuted> recorded = (List<JobExecuted>) args.get(0);
     Assert.areEqual(1, recorded.size(), 'One job executed should be recorded');
     final JobExecuted captured = recorded[0];
-    captured.stageExecution();
+    captured.stageOutcomeOn(captured.jobDescription);
     final JobRequest__c staged = jobs[0];
     Assert.isNotNull(staged.LastSelectionDateTime__c, 'Selection time should be set from executable');
     Assert.isNotNull(staged.LastExecutionDateTime__c, 'End time should fallback to now in killed path');
@@ -634,7 +634,7 @@ private class AsyncApexJobExecutorTest {
   }
 
   private static JobRequest__c stagedRequestOf(final JobExecuted entry) {
-    entry.stageExecution();
+    entry.stageOutcomeOn(entry.jobDescription);
     return entry.jobRequests[0];
   }
 

@@ -221,10 +221,11 @@ System.enqueueJob(new AsyncApexJobExecutor(), options)
      │     │       description staged as a completed run
      │     │     one engine error line each (logged before recording)
      │     └── JobRepository.recordJobExecution(results) (re-read, write only engine-owned fields)
-     │           ├── JobExecuted.stageExecution() per result:
+     │           ├── per result, JobExecuted.stageOutcomeOn(stored description):
      │           │     ├── request side: completed-run staging or rollback trace
      │           │     ├── Calculate timing metrics
-     │           │     ├── Determine next status (state machine)
+     │           │     └── Determine next status (state machine)
+     │           ├── then, only if no learned field changed, JobExecuted.stageLearning():
      │           │     └── ConsumptionLearner.adjustFrom{Success|Failure|Kill}()
      │           ├── Database.update(records, allOrNone=false)
      │           └── Database.delete(successfulJobs, allOrNone=false)

@@ -53,11 +53,6 @@ public with sharing class JobExecuted {
     return String.format(CHUNK_DESCRIPTION_FORMAT, new List<Object>{ this.jobDescription.Name, this.joinRequestIds(), this.jobExecutionResult.status.name() });
   }
 
-  public void stageExecution() {
-    this.stageOutcomeOn(this.jobDescription);
-    this.stageLearning();
-  }
-
   public void stageOutcomeOn(final JobDescription__c target) {
     this.requestStaging.stage(this);
     target.LastExecutionDateTime__c = this.stagingInfo.endTime;
