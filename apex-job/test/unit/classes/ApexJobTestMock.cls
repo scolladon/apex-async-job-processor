@@ -45,93 +45,129 @@ public class ApexJobTestMock {
   public MethodSpy isRunningSpy { get; private set; }
   public MethodSpy parseSpy { get; private set; }
 
-  @SuppressWarnings('PMD.NcssConstructorCount')
   public ApexJobTestMock() {
-    // Mocks
-    Mock factoryMock = Mock.forType(ApexJobFactory.class);
-    Mock loggerMock = Mock.forType(ApexJobLogger.class);
-    Mock selectorMock = Mock.forType(JobSelector.class);
-    Mock repositoryMock = Mock.forType(JobRepository.class);
-    Mock spawnerMock = Mock.forType(JobExecutorSpawner.class);
-    Mock executorServiceMock = Mock.forType(JobExecutorService.class);
-    Mock finalizerAttacherMock = Mock.forType(JobExecutorFinalizerAttacher.class);
-    Mock configServiceMock = Mock.forType(ApexJobConfigService.class);
-    Mock limitServiceMock = Mock.forType(LimitService.class);
-    Mock chunkSizeCalculatorMock = Mock.forType(ChunkSizeCalculator.class);
-    Mock consumptionLearnerMock = Mock.forType(ConsumptionLearner.class);
-    Mock argumentParserMock = Mock.forType(JobRequestArgumentParser.class);
+    this.stubFactory(Mock.forType(ApexJobFactory.class));
+  }
 
-    // Stubs
+  private void stubFactory(final Mock factoryMock) {
     this.factoryStub = (ApexJobFactory) factoryMock.stub;
-    this.loggerStub = (ApexJobLogger) loggerMock.stub;
-    this.selectorStub = (JobSelector) selectorMock.stub;
-    this.repositoryStub = (JobRepository) repositoryMock.stub;
-    this.spawnerStub = (JobExecutorSpawner) spawnerMock.stub;
-    this.executorServiceStub = (JobExecutorService) executorServiceMock.stub;
-    this.finalizerAttacherStub = (JobExecutorFinalizerAttacher) finalizerAttacherMock.stub;
-    this.configServiceStub = (ApexJobConfigService) configServiceMock.stub;
-    this.limitServiceStub = (LimitService) limitServiceMock.stub;
-    this.chunkSizeCalculatorStub = (ChunkSizeCalculator) chunkSizeCalculatorMock.stub;
-    this.consumptionLearnerStub = (ConsumptionLearner) consumptionLearnerMock.stub;
-    this.argumentParserStub = (JobRequestArgumentParser) argumentParserMock.stub;
+    this.stubLoggerAccess(factoryMock);
+    this.stubDataCollaborators(factoryMock);
+    this.stubRunGuards(factoryMock);
+    this.stubLearningCollaborators(factoryMock);
+  }
 
-    // Factory Spies
+  private void stubLoggerAccess(final Mock factoryMock) {
+    final ApexJobLogger logger = this.stubLogger();
     this.getLoggerSpy = factoryMock.spyOn('getLogger');
-    this.getLoggerSpy.returns(this.loggerStub);
+    this.getLoggerSpy.returns(logger);
     this.newLoggerSpy = factoryMock.spyOn('newLogger');
-    this.newLoggerSpy.returns(this.loggerStub);
+    this.newLoggerSpy.returns(logger);
     this.adoptLoggerSpy = factoryMock.spyOn('adoptLogger');
-    factoryMock.spyOn('getSelector').returns(this.selectorStub);
-    factoryMock.spyOn('getRepository').returns(this.repositoryStub);
-    factoryMock.spyOn('getSpawner').returns(this.spawnerStub);
-    factoryMock.spyOn('getExecutorService').returns(this.executorServiceStub);
-    factoryMock.spyOn('getFinalizerAttacher').returns(this.finalizerAttacherStub);
-    factoryMock.spyOn('getConfigService').returns(this.configServiceStub);
-    factoryMock.spyOn('getLimitService').returns(this.limitServiceStub);
-    factoryMock.spyOn('getChunkSizeCalculator').returns(this.chunkSizeCalculatorStub);
-    factoryMock.spyOn('getConsumptionLearner').returns(this.consumptionLearnerStub);
-    factoryMock.spyOn('getArgumentParser').returns(this.argumentParserStub);
+  }
 
-    // Logger Spies
+  private void stubDataCollaborators(final Mock factoryMock) {
+    factoryMock.spyOn('getSelector').returns(this.stubSelector());
+    factoryMock.spyOn('getRepository').returns(this.stubRepository());
+    factoryMock.spyOn('getFinalizerAttacher').returns(this.stubFinalizerAttacher());
+    factoryMock.spyOn('getConfigService').returns(this.stubConfigService());
+    factoryMock.spyOn('getLimitService').returns(this.stubLimitService());
+  }
+
+  private void stubRunGuards(final Mock factoryMock) {
+    factoryMock.spyOn('getSpawner').returns(this.stubSpawner());
+    factoryMock.spyOn('getExecutorService').returns(this.stubExecutorService());
+  }
+
+  private void stubLearningCollaborators(final Mock factoryMock) {
+    factoryMock.spyOn('getChunkSizeCalculator').returns(this.stubChunkSizeCalculator());
+    factoryMock.spyOn('getConsumptionLearner').returns(this.stubConsumptionLearner());
+    factoryMock.spyOn('getArgumentParser').returns(this.stubArgumentParser());
+  }
+
+  private ApexJobLogger stubLogger() {
+    final Mock loggerMock = Mock.forType(ApexJobLogger.class);
     this.errorSpy = loggerMock.spyOn('error');
     this.debugSpy = loggerMock.spyOn('debug');
     this.flushSpy = loggerMock.spyOn('flush');
+    this.loggerStub = (ApexJobLogger) loggerMock.stub;
+    return this.loggerStub;
+  }
 
-    // Selector Spies
+  private JobSelector stubSelector() {
+    final Mock selectorMock = Mock.forType(JobSelector.class);
     this.getEligibleJobsSpy = selectorMock.spyOn('getEligibleJobs');
+    this.selectorStub = (JobSelector) selectorMock.stub;
+    return this.selectorStub;
+  }
 
-    // Repository Spies
+  private JobRepository stubRepository() {
+    final Mock repositoryMock = Mock.forType(JobRepository.class);
     this.recordJobExecutionSpy = repositoryMock.spyOn('recordJobExecution');
     this.getJobCandidatesSpy = repositoryMock.spyOn('getJobCandidates');
+    this.repositoryStub = (JobRepository) repositoryMock.stub;
+    return this.repositoryStub;
+  }
 
-    // Spawner Spies
+  private JobExecutorSpawner stubSpawner() {
+    final Mock spawnerMock = Mock.forType(JobExecutorSpawner.class);
     this.enqueueSpy = spawnerMock.spyOn('enqueue');
+    this.spawnerStub = (JobExecutorSpawner) spawnerMock.stub;
+    return this.spawnerStub;
+  }
 
-    // Executor Spies
+  private JobExecutorService stubExecutorService() {
+    final Mock executorServiceMock = Mock.forType(JobExecutorService.class);
     this.isRunningSpy = executorServiceMock.spyOn('isRunning');
+    this.executorServiceStub = (JobExecutorService) executorServiceMock.stub;
+    return this.executorServiceStub;
+  }
 
-    // Finalizer Spies
+  private JobExecutorFinalizerAttacher stubFinalizerAttacher() {
+    final Mock finalizerAttacherMock = Mock.forType(JobExecutorFinalizerAttacher.class);
     this.attachSpy = finalizerAttacherMock.spyOn('attach');
+    this.finalizerAttacherStub = (JobExecutorFinalizerAttacher) finalizerAttacherMock.stub;
+    return this.finalizerAttacherStub;
+  }
 
-    // Config Spies
+  private ApexJobConfigService stubConfigService() {
+    final Mock configServiceMock = Mock.forType(ApexJobConfigService.class);
     this.isSystemEnabledSpy = configServiceMock.spyOn('isSystemEnabled');
     this.getEnqueueDelayInMinutesSpy = configServiceMock.spyOn('getEnqueueDelayInMinutes');
+    this.configServiceStub = (ApexJobConfigService) configServiceMock.stub;
+    return this.configServiceStub;
+  }
 
-    // Limit Spies
+  private LimitService stubLimitService() {
+    final Mock limitServiceMock = Mock.forType(LimitService.class);
     this.startSnapshotSpy = limitServiceMock.spyOn('startSnapshot');
     this.stopSnapshotSpy = limitServiceMock.spyOn('stopSnapshot');
     this.getAvailableLimitsSpy = limitServiceMock.spyOn('getAvailableLimits');
+    this.limitServiceStub = (LimitService) limitServiceMock.stub;
+    return this.limitServiceStub;
+  }
 
-    // ChunkSizeCalculator Spies
+  private ChunkSizeCalculator stubChunkSizeCalculator() {
+    final Mock chunkSizeCalculatorMock = Mock.forType(ChunkSizeCalculator.class);
     this.getMaxPossibleSpy = chunkSizeCalculatorMock.spyOn('getMaxPossible');
+    this.chunkSizeCalculatorStub = (ChunkSizeCalculator) chunkSizeCalculatorMock.stub;
+    return this.chunkSizeCalculatorStub;
+  }
 
-    // ConsumptionLearner Spies
+  private ConsumptionLearner stubConsumptionLearner() {
+    final Mock consumptionLearnerMock = Mock.forType(ConsumptionLearner.class);
     this.adjustFromSuccessSpy = consumptionLearnerMock.spyOn('adjustFromSuccess');
     this.adjustFromFailureSpy = consumptionLearnerMock.spyOn('adjustFromFailure');
     this.adjustFromKillSpy = consumptionLearnerMock.spyOn('adjustFromKill');
+    this.consumptionLearnerStub = (ConsumptionLearner) consumptionLearnerMock.stub;
+    return this.consumptionLearnerStub;
+  }
 
-    // Argument Parser Spies
+  private JobRequestArgumentParser stubArgumentParser() {
+    final Mock argumentParserMock = Mock.forType(JobRequestArgumentParser.class);
     this.parseSpy = argumentParserMock.spyOn('parse');
-    argumentParserMock.spyOn('parse').returns(new JobRequestArgumentParser.ParseResult());
+    this.parseSpy.returns(new JobRequestArgumentParser.ParseResult());
+    this.argumentParserStub = (JobRequestArgumentParser) argumentParserMock.stub;
+    return this.argumentParserStub;
   }
 }
