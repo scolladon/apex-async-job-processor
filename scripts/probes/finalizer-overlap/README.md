@@ -49,3 +49,30 @@ The log sum is read at 45 s because every write prunes entries older than 60 s: 
 Delete the scratch org when done.
 
 ## Abort signature probe
+
+Checks whether the duplicate signature of an executor survives the abort of the job that carried it. The Watcher enqueue failed with `DuplicateMessageException` after a delayed executor was aborted. An Apex test cannot express this: in a test, enqueue and abort are synchronous and the signature is checked inside one transaction.
+
+This probe proves or refutes the hunch only. No fix follows without its own design.
+
+### Run
+
+Throwaway scratch org only, with the package deployed, the engine enabled and no executor queued.
+
+```
+scripts/probes/finalizer-overlap/abort-signature.sh <org>
+```
+
+Every step is one anonymous-Apex transaction. The probe enqueues directly with the Watcher's signature (delay 5, `AsyncApexJobExecutor`), built as the spawner's `submit` does, because `submit` catches `DuplicateMessageException` and would hide it.
+
+1. Enqueue with the Watcher's signature.
+2. Next transaction: abort the job, then query `AsyncApexJob.Status` (expected `Aborted`).
+3. New transaction: enqueue with the same signature and record whether it throws `DuplicateMessageException`. If it throws, retry every 30 s for 10 min and record the first success.
+4. Control: an enqueue with another delay (4, then 3, then 2 on later runs, so no control reuses an earlier aborted signature) must succeed at once.
+5. Abort every job the probe created, then repeat, 3 runs in total.
+
+### Outcome rule
+
+- `PROVEN`: step 3 threw in at least 2 of 3 runs and the control succeeded in every run. The signature outlives the abort, and a fix gets its own design.
+- `NOT PROVEN`: anything else.
+
+The script exits 0 either way (it is a measurement), and non-zero only on a script error. Knobs: `RUNS`, `RETRY_EVERY_SECONDS`, `RETRY_FOR_SECONDS`.
