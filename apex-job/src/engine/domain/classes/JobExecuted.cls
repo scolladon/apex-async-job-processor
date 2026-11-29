@@ -54,8 +54,14 @@ public with sharing class JobExecuted {
   }
 
   public void stageExecution() {
+    this.stageOutcomeOn(this.jobDescription);
+    this.stageLearning();
+  }
+
+  public void stageOutcomeOn(final JobDescription__c target) {
     this.requestStaging.stage(this);
-    this.stageJobDescriptionExecution();
+    target.LastExecutionDateTime__c = this.stagingInfo.endTime;
+    this.updateRateLimitCounter(target);
   }
 
   private String joinRequestIds() {
@@ -137,9 +143,7 @@ public with sharing class JobExecuted {
     return String.join(parts, '\n').left(MAX_LONG_TEXT_LENGTH);
   }
 
-  private void stageJobDescriptionExecution() {
-    this.jobDescription.LastExecutionDateTime__c = this.stagingInfo.endTime;
-    this.updateRateLimitCounter();
+  public void stageLearning() {
     if (this.jobExecutionResult.status == ApexJobStatus.MALFORMED_ARGUMENT) {
       return;
     }
@@ -153,15 +157,15 @@ public with sharing class JobExecuted {
     }
   }
 
-  private void updateRateLimitCounter() {
-    final Integer maxPerMinute = this.jobDescription.MaxExecutionsPerMinute__c?.intValue() ?? 0;
+  private void updateRateLimitCounter(final JobDescription__c target) {
+    final Integer maxPerMinute = target.MaxExecutionsPerMinute__c?.intValue() ?? 0;
     if (maxPerMinute <= 0) {
       return;
     }
-    final SlidingRateWindow window = SlidingRateWindow.parse(maxPerMinute, this.jobDescription.RateLog__c).record(this.stagingInfo.endTime.getTime(), this.jobRequests.size());
-    this.jobDescription.RateLog__c = window.serialize();
-    this.jobDescription.RateBlockedUntil__c = window.blockedUntil();
-    this.jobDescription.ExecutionsInCurrentWindow__c = window.itemCount();
+    final SlidingRateWindow window = SlidingRateWindow.parse(maxPerMinute, target.RateLog__c).record(this.stagingInfo.endTime.getTime(), this.jobRequests.size());
+    target.RateLog__c = window.serialize();
+    target.RateBlockedUntil__c = window.blockedUntil();
+    target.ExecutionsInCurrentWindow__c = window.itemCount();
   }
 
   private class JobRequestExecutionStagingInfo {

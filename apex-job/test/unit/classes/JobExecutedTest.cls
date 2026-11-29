@@ -777,6 +777,60 @@ private class JobExecutedTest {
     Assert.areEqual('', jobRequest.LastExecutionMessage__c, 'Message must be empty for success');
   }
 
+  @IsTest
+  static void givenTarget_whenStageOutcomeOn_thenRateLoggedOnTargetNotSelected() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    final JobDescription__c selected = ApexJobTestFixture.aJobDescription()
+      .withName('RateTarget')
+      .withProcessorName('JobExecutedTest.TestApexJob')
+      .withMaxChunkSize(2)
+      .withMaxExecutionsPerMinute(10)
+      .build();
+    final JobRequest__c jobRequest = ApexJobTestFixture.aJobRequest().withName('Test').withAttemptNumber(0).build();
+    final JobExecuted sut = buildCompletedRun(mocks, attachDescription(selected, new List<JobRequest__c>{ jobRequest }), buildMeasuredResult(ApexJobStatus.SUCCESS));
+    final Long loggedEnd = System.now().getTime() - 5000;
+    final JobDescription__c target = new JobDescription__c(Id = selected.Id, MaxExecutionsPerMinute__c = 10, RateLog__c = loggedEnd + ':2;');
+
+    // Act
+    sut.stageOutcomeOn(target);
+
+    // Assert
+    Assert.areEqual(loggedEnd + ':2;' + target.LastExecutionDateTime__c.getTime() + ':1;', target.RateLog__c, 'Target log should hold both entries');
+    Assert.areEqual(3, target.ExecutionsInCurrentWindow__c, 'Target window should count both entries');
+    Assert.isNull(selected.RateLog__c, 'Selected copy should not receive the log');
+  }
+
+  @IsTest
+  static void givenStageOutcomeOn_whenCalled_thenLearnerNotCalled() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    final JobDescription__c selected = ApexJobTestFixture.aJobDescription().withName('NoLearn').withProcessorName('JobExecutedTest.TestApexJob').withMaxChunkSize(2).build();
+    final JobRequest__c jobRequest = ApexJobTestFixture.aJobRequest().withName('Test').withAttemptNumber(0).build();
+    final JobExecuted sut = buildCompletedRun(mocks, attachDescription(selected, new List<JobRequest__c>{ jobRequest }), buildMeasuredResult(ApexJobStatus.SUCCESS));
+
+    // Act
+    sut.stageOutcomeOn(selected);
+
+    // Assert
+    Expect.that(mocks.adjustFromSuccessSpy).hasNotBeenCalled();
+  }
+
+  @IsTest
+  static void givenStageLearning_whenSuccess_thenLearnerCalledOnce() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    final JobDescription__c selected = ApexJobTestFixture.aJobDescription().withName('Learn').withProcessorName('JobExecutedTest.TestApexJob').withMaxChunkSize(2).build();
+    final JobRequest__c jobRequest = ApexJobTestFixture.aJobRequest().withName('Test').withAttemptNumber(0).build();
+    final JobExecuted sut = buildCompletedRun(mocks, attachDescription(selected, new List<JobRequest__c>{ jobRequest }), buildMeasuredResult(ApexJobStatus.SUCCESS));
+
+    // Act
+    sut.stageLearning();
+
+    // Assert
+    Expect.that(mocks.adjustFromSuccessSpy).hasBeenCalledTimes(1);
+  }
+
   private static ApexJobResult buildMeasuredResult(final ApexJobStatus status) {
     final ApexJobResult result = new ApexJobResult(status);
     result.consumedLimits = ApexJobTestFixture.aLimitsUsage().withCallout(2).withPublishImmediateDml(1).build();
