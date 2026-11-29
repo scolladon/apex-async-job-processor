@@ -45,6 +45,9 @@ public class ApexJobTestMock {
   public MethodSpy adjustFromFailureSpy { get; private set; }
   public MethodSpy adjustFromKillSpy { get; private set; }
   public MethodSpy isRunningSpy { get; private set; }
+  public MethodSpy isProcessingSpy { get; private set; }
+  public MethodSpy enqueueContinuationSpy { get; private set; }
+  public MethodSpy enqueueIdleContinuationSpy { get; private set; }
   public MethodSpy parseSpy { get; private set; }
 
   public ApexJobTestMock() {
@@ -114,6 +117,8 @@ public class ApexJobTestMock {
   private JobExecutorSpawner stubSpawner() {
     final Mock spawnerMock = Mock.forType(JobExecutorSpawner.class);
     this.enqueueSpy = spawnerMock.spyOn('enqueue');
+    this.enqueueContinuationSpy = spawnerMock.spyOn('enqueueContinuation');
+    this.enqueueIdleContinuationSpy = spawnerMock.spyOn('enqueueIdleContinuation');
     this.spawnerStub = (JobExecutorSpawner) spawnerMock.stub;
     return this.spawnerStub;
   }
@@ -121,6 +126,7 @@ public class ApexJobTestMock {
   private JobExecutorService stubExecutorService() {
     final Mock executorServiceMock = Mock.forType(JobExecutorService.class);
     this.isRunningSpy = executorServiceMock.spyOn('isRunning');
+    this.isProcessingSpy = executorServiceMock.spyOn('isProcessing');
     this.executorServiceStub = (JobExecutorService) executorServiceMock.stub;
     return this.executorServiceStub;
   }

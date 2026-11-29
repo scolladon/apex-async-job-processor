@@ -187,6 +187,128 @@ private class JobExecutorQueueableSpawnerTest {
     Expect.that(mocks.isRunningSpy).hasNotBeenCalled();
   }
 
+  @IsTest
+  static void givenOtherLeaseOrProcessing_whenEnqueueContinuation_thenReturnsNull() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.isSystemEnabledSpy.returns(true);
+    mocks.isRunningSpy.returns(true);
+    final Id parentJobId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
+    final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
+
+    // Act
+    Test.startTest();
+    final Id result = sut.enqueueContinuation(parentJobId);
+    Test.stopTest();
+
+    // Assert
+    Assert.isNull(result, 'a blocked continuation must not enqueue');
+    Expect.that(mocks.isRunningSpy).hasBeenCalledWith(parentJobId);
+  }
+
+  @IsTest
+  static void givenNothingRunning_whenEnqueueContinuation_thenEnqueuesWithoutDelay() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.isSystemEnabledSpy.returns(true);
+    mocks.isRunningSpy.returns(false);
+    final Id parentJobId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
+    final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
+
+    // Act
+    Test.startTest();
+    final Id result = sut.enqueueContinuation(parentJobId);
+    Test.stopTest();
+
+    // Assert
+    Assert.isNotNull(result, 'a free continuation must enqueue');
+    Expect.that(mocks.getEnqueueDelayInMinutesSpy).hasNotBeenCalled();
+  }
+
+  @IsTest
+  static void givenFreshLease_whenEnqueueIdleContinuation_thenEnqueuesWithIdleDelay() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.isSystemEnabledSpy.returns(true);
+    mocks.isRunningSpy.returns(true);
+    mocks.isProcessingSpy.returns(false);
+    mocks.getEnqueueDelayInMinutesSpy.returns(1);
+    final Id parentJobId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
+    final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
+
+    // Act
+    Test.startTest();
+    final Id result = sut.enqueueIdleContinuation(parentJobId);
+    Test.stopTest();
+
+    // Assert
+    Assert.isNotNull(result, 'an idle continuation ignores the lease');
+    Expect.that(mocks.isRunningSpy).hasNotBeenCalled();
+    Expect.that(mocks.getEnqueueDelayInMinutesSpy).hasBeenCalledTimes(1);
+  }
+
+  @IsTest
+  static void givenProcessingExecutor_whenEnqueueIdleContinuation_thenReturnsNull() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.isSystemEnabledSpy.returns(true);
+    mocks.isProcessingSpy.returns(true);
+    final Id parentJobId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
+    final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
+
+    // Act
+    Test.startTest();
+    final Id result = sut.enqueueIdleContinuation(parentJobId);
+    Test.stopTest();
+
+    // Assert
+    Assert.isNull(result, 'a processing executor blocks the idle continuation');
+    Expect.that(mocks.isProcessingSpy).hasBeenCalledWith(parentJobId);
+  }
+
+  @IsTest
+  static void givenFinalizerReleasedOwnLease_whenEnqueueContinuation_thenOwnLeaseDoesNotBlock() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.isSystemEnabledSpy.returns(true);
+    mocks.isRunningSpy.returns(false);
+    final Id parentJobId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
+    final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
+
+    // Act
+    Test.startTest();
+    final Id result = sut.enqueueContinuation(parentJobId);
+    Test.stopTest();
+
+    // Assert
+    Assert.isNotNull(result, 'the parent own lease must not block its continuation');
+    Expect.that(mocks.isRunningSpy).hasBeenCalledWith(parentJobId);
+  }
+
+  @IsTest
+  static void givenHolderAndYielderFinalizers_whenBothDecide_thenExactlyOneEnqueues() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.isSystemEnabledSpy.returns(true);
+    mocks.isRunningSpy.returns(true);
+    mocks.isProcessingSpy.returns(false);
+    mocks.getEnqueueDelayInMinutesSpy.returns(1);
+    final Id holderId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
+    final Id yielderId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
+    final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
+
+    // Act
+    Test.startTest();
+    final Id holderResult = sut.enqueueContinuation(holderId);
+    final Id yielderResult = sut.enqueueIdleContinuation(yielderId);
+    Test.stopTest();
+
+    // Assert
+    Assert.isNull(holderResult, 'the holder sees the yielder processing and defers');
+    Assert.isNotNull(yielderResult, 'the yielder ignores the holder lease and enqueues');
+    Expect.that(mocks.isRunningSpy).hasBeenCalledTimes(1);
+  }
+
   private static void enqueueNoOpJobs(final Integer remaining) {
     if (remaining <= 0) {
       return;
