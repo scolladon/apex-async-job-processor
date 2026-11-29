@@ -652,4 +652,34 @@ private class AdaptiveConsumptionLearnerTest {
     // Assert
     Assert.areEqual(1, job.ConsecutiveVariationCount__c, 'The floor applies to the chunk-total deviation, not the per-item one');
   }
+
+  @IsTest
+  private static void givenBlankMaxChunkSizeLimit_whenAdjustFromSuccess_thenRaisesMaxChunkSizeToChunkSize() {
+    // Arrange
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(10).build();
+    job.MaxChunkSizeLimit__c = null;
+    final LimitsUsage consumed = ApexJobTestFixture.aLimitsUsage().withCpuTime(100).build();
+    final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
+
+    // Act
+    sut.adjustFromSuccess(consumed, 12);
+
+    // Assert
+    Assert.areEqual(12, job.MaxChunkSize__c, 'Should raise the max chunk size to the chunk size when no cap applies');
+  }
+
+  @IsTest
+  private static void givenZeroMaxChunkSizeLimit_whenAdjustFromSuccess_thenRaisesMaxChunkSizeToChunkSize() {
+    // Arrange
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription().withMaxChunkSize(10).build();
+    job.MaxChunkSizeLimit__c = 0;
+    final LimitsUsage consumed = ApexJobTestFixture.aLimitsUsage().withCpuTime(100).build();
+    final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
+
+    // Act
+    sut.adjustFromSuccess(consumed, 12);
+
+    // Assert
+    Assert.areEqual(12, job.MaxChunkSize__c, 'Should raise the max chunk size to the chunk size when no cap applies');
+  }
 }
