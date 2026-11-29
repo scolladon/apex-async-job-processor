@@ -9,6 +9,8 @@ private class JobRepositoryImplWriteBackTest {
   private static final String FAULTY_PROCESSOR = 'FaultyProcessor';
   private static final String HEALTHY_PROCESSOR = 'HealthyProcessor';
   private static final Long FIVE_SECONDS_IN_MS = 5000;
+  private static final Integer CORRUPTED_SUCCESS_STREAK = 99;
+  private static final Integer CORRUPTED_CHUNK_SIZE = 1;
 
   @IsTest
   static void givenResetInSameSecondAsSelection_whenRecordJobExecution_thenResetModelKept() {
@@ -16,10 +18,11 @@ private class JobRepositoryImplWriteBackTest {
     final JobDescription__c description = insertDescription();
     final List<JobRequest__c> selected = selectedRequestOf(description);
     ApexJobManager.resetConsumptionModel(PROCESSOR);
+    final JobRepository sut = new JobRepositoryImpl();
 
     // Act
     Test.startTest();
-    recordSuccess(selected);
+    recordSuccess(sut, selected);
     Test.stopTest();
 
     // Assert
@@ -34,10 +37,11 @@ private class JobRepositoryImplWriteBackTest {
     final JobDescription__c description = insertDescription();
     final List<JobRequest__c> selected = selectedRequestOf(description);
     update as system new JobDescription__c(Id = description.Id, Priority__c = EDITED_PRIORITY);
+    final JobRepository sut = new JobRepositoryImpl();
 
     // Act
     Test.startTest();
-    recordSuccess(selected);
+    recordSuccess(sut, selected);
     Test.stopTest();
 
     // Assert
@@ -52,10 +56,11 @@ private class JobRepositoryImplWriteBackTest {
     final JobDescription__c description = insertDescription();
     final List<JobRequest__c> selected = selectedRequestOf(description);
     update as system new JobDescription__c(Id = description.Id, MaxChunkSize__c = EDITED_CHUNK_SIZE);
+    final JobRepository sut = new JobRepositoryImpl();
 
     // Act
     Test.startTest();
-    recordSuccess(selected);
+    recordSuccess(sut, selected);
     Test.stopTest();
 
     // Assert
@@ -70,10 +75,11 @@ private class JobRepositoryImplWriteBackTest {
     final JobDescription__c description = insertDescription();
     final List<JobRequest__c> selected = selectedRequestOf(description);
     ApexJobManager.disableJobDescription(description.Id);
+    final JobRepository sut = new JobRepositoryImpl();
 
     // Act
     Test.startTest();
-    recordSuccess(selected);
+    recordSuccess(sut, selected);
     Test.stopTest();
 
     // Assert
@@ -88,10 +94,11 @@ private class JobRepositoryImplWriteBackTest {
     ApexJobManager.disableJobRequest(selected[0].Id);
     final ApexJobResult failure = new ApexJobResult(ApexJobStatus.FAILURE, new ApexJobResult.ApexJobError('boom', ''));
     failure.consumedLimits = ApexJobTestFixture.aLimitsUsage().withCpuTime(1).build();
+    final JobRepository sut = new JobRepositoryImpl();
 
     // Act
     Test.startTest();
-    record(selected, failure);
+    record(sut, selected, failure);
     Test.stopTest();
 
     // Assert
@@ -106,10 +113,11 @@ private class JobRepositoryImplWriteBackTest {
     final JobDescription__c description = insertDescription();
     final List<JobRequest__c> selected = selectedRequestOf(description);
     update as system new JobDescription__c(Id = description.Id, MaxExecutionsPerMinute__c = EDITED_RATE_LIMIT, Priority__c = EDITED_PRIORITY);
+    final JobRepository sut = new JobRepositoryImpl();
 
     // Act
     Test.startTest();
-    recordSuccess(selected);
+    recordSuccess(sut, selected);
     Test.stopTest();
 
     // Assert
@@ -125,10 +133,11 @@ private class JobRepositoryImplWriteBackTest {
     final List<JobRequest__c> selected = selectedRequestOf(description);
     final Long otherEnd = System.now().getTime() - FIVE_SECONDS_IN_MS;
     update as system new JobDescription__c(Id = description.Id, RateLog__c = otherEnd + ':3;');
+    final JobRepository sut = new JobRepositoryImpl();
 
     // Act
     Test.startTest();
-    recordSuccess(selected);
+    recordSuccess(sut, selected);
     Test.stopTest();
 
     // Assert
@@ -144,10 +153,11 @@ private class JobRepositoryImplWriteBackTest {
     final JobDescription__c description = insertDescription(descriptionBuilder().withRateLog(loggedEnd + ':2;').build());
     final List<JobRequest__c> selected = selectedRequestOf(description);
     ApexJobManager.resetConsumptionModel(PROCESSOR);
+    final JobRepository sut = new JobRepositoryImpl();
 
     // Act
     Test.startTest();
-    recordSuccess(selected);
+    recordSuccess(sut, selected);
     Test.stopTest();
 
     // Assert
@@ -161,10 +171,11 @@ private class JobRepositoryImplWriteBackTest {
     // Arrange
     final JobDescription__c description = insertDescription();
     final List<JobRequest__c> selected = selectedRequestOf(description);
+    final JobRepository sut = new JobRepositoryImpl();
 
     // Act
     Test.startTest();
-    recordSuccess(selected);
+    recordSuccess(sut, selected);
     Test.stopTest();
 
     // Assert
@@ -183,10 +194,11 @@ private class JobRepositoryImplWriteBackTest {
     final RecordingLogger logger = new RecordingLogger();
     new ApexJobFactoryImpl().adoptLogger(logger);
     final ApexJobFactoryImpl factory = new ThrowingLearnerFactory(faulty.Id);
+    final JobRepository sut = new JobRepositoryImpl(factory);
 
     // Act
     Test.startTest();
-    recordAll(factory, new List<List<JobRequest__c>>{ faultyRequests, healthyRequests });
+    recordAll(sut, factory, new List<List<JobRequest__c>>{ faultyRequests, healthyRequests });
     Test.stopTest();
 
     // Assert
@@ -226,16 +238,16 @@ private class JobRepositoryImplWriteBackTest {
     return new JobSelectorImpl().getEligibleJobs(new List<Id>());
   }
 
-  private static void recordSuccess(final List<JobRequest__c> requests) {
+  private static void recordSuccess(final JobRepository sut, final List<JobRequest__c> requests) {
     final ApexJobResult result = new ApexJobResult(ApexJobStatus.SUCCESS);
     result.consumedLimits = ApexJobTestFixture.aLimitsUsage().withCpuTime(1).build();
-    record(requests, result);
+    record(sut, requests, result);
   }
 
-  private static void record(final List<JobRequest__c> requests, final ApexJobResult result) {
+  private static void record(final JobRepository sut, final List<JobRequest__c> requests, final ApexJobResult result) {
     final JobExecuted executed = new JobExecuted(new ApexJobFactoryImpl(), new JobExecutable(new ApexJobFactoryImpl(), requests), result);
     final Id asyncJobId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
-    new JobRepositoryImpl().recordJobExecution(new List<JobExecuted>{ executed }, new TestFinalizerContext(asyncJobId));
+    sut.recordJobExecution(new List<JobExecuted>{ executed }, new TestFinalizerContext(asyncJobId));
   }
 
   private static List<JobRequest__c> requestsOf(final List<JobRequest__c> selected, final JobDescription__c description) {
@@ -248,7 +260,7 @@ private class JobRepositoryImplWriteBackTest {
     return own;
   }
 
-  private static void recordAll(final ApexJobFactoryImpl factory, final List<List<JobRequest__c>> requestsPerChunk) {
+  private static void recordAll(final JobRepository sut, final ApexJobFactoryImpl factory, final List<List<JobRequest__c>> requestsPerChunk) {
     final List<JobExecuted> executedChunks = new List<JobExecuted>();
     for (List<JobRequest__c> requests : requestsPerChunk) {
       final ApexJobResult result = new ApexJobResult(ApexJobStatus.SUCCESS);
@@ -256,7 +268,7 @@ private class JobRepositoryImplWriteBackTest {
       executedChunks.add(new JobExecuted(factory, new JobExecutable(factory, requests), result));
     }
     final Id asyncJobId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
-    new JobRepositoryImpl(factory).recordJobExecution(executedChunks, new TestFinalizerContext(asyncJobId));
+    sut.recordJobExecution(executedChunks, new TestFinalizerContext(asyncJobId));
   }
 
   private static JobDescription__c persisted(final Id descriptionId) {
@@ -290,14 +302,24 @@ private class JobRepositoryImplWriteBackTest {
   private class TestException extends Exception {
   }
 
+  // corrupts learned fields before throwing, as a learner failing midway does
   private class ThrowingLearner implements ConsumptionLearner {
-    public void adjustFromSuccess(LimitsUsage consumedLimits, Integer chunkSize) {
-      throw new TestException('learning failed');
+    private final JobDescription__c job;
+    public ThrowingLearner(final JobDescription__c job) {
+      this.job = job;
     }
-    public void adjustFromFailure(LimitsUsage consumedLimits, Integer chunkSize) {
-      throw new TestException('learning failed');
+    public void adjustFromSuccess(final LimitsUsage consumedLimits, final Integer chunkSize) {
+      this.failMidway();
     }
-    public void adjustFromKill(Integer chunkSize, Datetime killedAt) {
+    public void adjustFromFailure(final LimitsUsage consumedLimits, final Integer chunkSize) {
+      this.failMidway();
+    }
+    public void adjustFromKill(final Integer chunkSize, final Datetime killedAt) {
+      this.failMidway();
+    }
+    private void failMidway() {
+      this.job.SuccessStreak__c = CORRUPTED_SUCCESS_STREAK;
+      this.job.MaxChunkSize__c = CORRUPTED_CHUNK_SIZE;
       throw new TestException('learning failed');
     }
   }
@@ -309,7 +331,7 @@ private class JobRepositoryImplWriteBackTest {
     }
     public override ConsumptionLearner getConsumptionLearner(final JobDescription__c jobDescription) {
       if (jobDescription.Id == this.faultyDescriptionId) {
-        return new ThrowingLearner();
+        return new ThrowingLearner(jobDescription);
       }
       return super.getConsumptionLearner(jobDescription);
     }

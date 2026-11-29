@@ -1,5 +1,7 @@
 @IsTest
 private class AdaptiveConsumptionLearnerTest {
+  // above the engine's default cap of 50, so an unset limit read as that default would fail
+  private static final Integer CHUNK_ABOVE_DEFAULT_CAP = 120;
   private static final Datetime KILLED_AT = Datetime.newInstanceGmt(2026, 1, 1, 12, 0, 0);
 
   @IsTest
@@ -662,10 +664,10 @@ private class AdaptiveConsumptionLearnerTest {
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
     // Act
-    sut.adjustFromSuccess(consumed, 12);
+    sut.adjustFromSuccess(consumed, CHUNK_ABOVE_DEFAULT_CAP);
 
     // Assert
-    Assert.areEqual(12, job.MaxChunkSize__c, 'Should raise the max chunk size to the chunk size when no cap applies');
+    Assert.areEqual(CHUNK_ABOVE_DEFAULT_CAP, job.MaxChunkSize__c, 'Should raise the max chunk size to the chunk size when no cap applies');
   }
 
   @IsTest
@@ -677,9 +679,9 @@ private class AdaptiveConsumptionLearnerTest {
     final AdaptiveConsumptionLearner sut = new AdaptiveConsumptionLearner(job);
 
     // Act
-    sut.adjustFromSuccess(consumed, 12);
+    sut.adjustFromSuccess(consumed, CHUNK_ABOVE_DEFAULT_CAP);
 
     // Assert
-    Assert.areEqual(12, job.MaxChunkSize__c, 'Should raise the max chunk size to the chunk size when no cap applies');
+    Assert.areEqual(CHUNK_ABOVE_DEFAULT_CAP, job.MaxChunkSize__c, 'Should raise the max chunk size to the chunk size when no cap applies');
   }
 }

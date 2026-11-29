@@ -1,5 +1,8 @@
 @IsTest
 private class LimitServiceImplTest {
+  // literal on purpose: the reserve the engine needs for its lease write is exactly one statement and one row
+  private static final Integer EXPECTED_RESERVE = 1;
+
   @IsTest
   static void givenService_whenStartSnapshot_thenSnapshotIsInitialized() {
     // Arrange
@@ -137,12 +140,8 @@ private class LimitServiceImplTest {
     final LimitsUsage result = sut.getAvailableLimits();
 
     // Assert
-    Assert.areEqual(
-      Limits.getLimitDmlStatements() - Limits.getDmlStatements() - ApexJobConstant.ENGINE_RESERVED_DML_STATEMENTS,
-      result.dmlStatements,
-      'One DML statement should be reserved for the engine'
-    );
-    Assert.areEqual(Limits.getLimitDmlRows() - Limits.getDmlRows() - ApexJobConstant.ENGINE_RESERVED_DML_ROWS, result.dmlRows, 'One DML row should be reserved for the engine');
+    Assert.areEqual(Limits.getLimitDmlStatements() - Limits.getDmlStatements() - EXPECTED_RESERVE, result.dmlStatements, 'One DML statement should be reserved for the engine');
+    Assert.areEqual(Limits.getLimitDmlRows() - Limits.getDmlRows() - EXPECTED_RESERVE, result.dmlRows, 'One DML row should be reserved for the engine');
   }
 
   @IsTest
@@ -155,5 +154,27 @@ private class LimitServiceImplTest {
 
     // Assert
     Assert.isTrue(result, 'A fresh transaction should have DML room');
+  }
+
+  @IsTest
+  static void givenEveryDmlStatementUsed_whenHasDmlRoom_thenFalse() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    useEveryDmlStatement();
+
+    // Act
+    final Boolean result = sut.hasDmlRoom();
+
+    // Assert
+    Assert.isFalse(result, 'No DML room should be left once every statement is used');
+  }
+
+  // each savepoint counts as one DML statement and writes no row
+  private static void useEveryDmlStatement() {
+    if (Limits.getDmlStatements() >= Limits.getLimitDmlStatements()) {
+      return;
+    }
+    Database.setSavepoint();
+    useEveryDmlStatement();
   }
 }
