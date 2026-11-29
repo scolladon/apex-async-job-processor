@@ -7,6 +7,7 @@ public interface ApexJobFactory {
   JobExecutorSpawner getSpawner();
   JobExecutorService getExecutorService();
   JobExecutorFinalizerAttacher getFinalizerAttacher();
+  ExecutorLease getExecutorLease();
   ApexJobConfigService getConfigService();
   LimitService getLimitService();
   ChunkSizeCalculator getChunkSizeCalculator();

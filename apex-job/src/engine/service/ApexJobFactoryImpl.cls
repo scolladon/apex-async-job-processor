@@ -5,6 +5,7 @@ public virtual class ApexJobFactoryImpl implements ApexJobFactory {
   private static JobExecutorSpawner spawnerInstance;
   private static JobExecutorService executorServiceInstance;
   private static JobExecutorFinalizerAttacher finalizerAttacherInstance;
+  private static ExecutorLease executorLeaseInstance;
   private static ApexJobConfigService configServiceInstance;
   private static LimitService limitServiceInstance;
   private static ChunkSizeCalculator chunkSizeCalculatorInstance;
@@ -58,6 +59,13 @@ public virtual class ApexJobFactoryImpl implements ApexJobFactory {
       ApexJobFactoryImpl.finalizerAttacherInstance = new JobExecutorFinalizerAttacherImpl();
     }
     return ApexJobFactoryImpl.finalizerAttacherInstance;
+  }
+
+  public ExecutorLease getExecutorLease() {
+    if (ApexJobFactoryImpl.executorLeaseInstance == null) {
+      ApexJobFactoryImpl.executorLeaseInstance = new ExecutorLeaseImpl();
+    }
+    return ApexJobFactoryImpl.executorLeaseInstance;
   }
 
   public ApexJobConfigService getConfigService() {

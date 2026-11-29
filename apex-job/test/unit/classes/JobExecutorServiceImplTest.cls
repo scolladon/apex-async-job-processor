@@ -81,4 +81,65 @@ private class JobExecutorServiceImplTest {
     // Assert
     Assert.areEqual(false, result);
   }
+
+  @IsTest
+  static void givenLeaseHeldForCompletedExecutor_whenIsRunning_thenTrue() {
+    // Arrange
+    insert as system new ApexJobConfig__c(Enabled__c = false);
+    Test.startTest();
+    final Id executorId = System.enqueueJob(new AsyncApexJobExecutor());
+    Test.stopTest();
+    new ExecutorLeaseImpl().holdFor(executorId);
+    final JobExecutorServiceImpl sut = new JobExecutorServiceImpl();
+    // Act
+    final Boolean result = sut.isRunning(null);
+    // Assert
+    Assert.isTrue(result, 'A fresh lease should report the executor running while its Finalizer is pending');
+  }
+
+  @IsTest
+  static void givenFreshLeaseOfOtherJob_whenIsProcessing_thenFalse() {
+    // Arrange
+    insert as system new ApexJobConfig__c(Enabled__c = false);
+    Test.startTest();
+    final Id executorId = System.enqueueJob(new AsyncApexJobExecutor());
+    Test.stopTest();
+    new ExecutorLeaseImpl().holdFor(executorId);
+    final JobExecutorServiceImpl sut = new JobExecutorServiceImpl();
+    // Act
+    final Boolean result = sut.isProcessing(null);
+    // Assert
+    Assert.isFalse(result, 'isProcessing should ignore the lease');
+  }
+
+  @IsTest
+  static void givenLeaseHeldByExcludedJob_whenIsRunning_thenFalse() {
+    // Arrange
+    insert as system new ApexJobConfig__c(Enabled__c = false);
+    Test.startTest();
+    final Id executorId = System.enqueueJob(new AsyncApexJobExecutor());
+    Test.stopTest();
+    new ExecutorLeaseImpl().holdFor(executorId);
+    final JobExecutorServiceImpl sut = new JobExecutorServiceImpl();
+    // Act
+    final Boolean result = sut.isRunning(executorId);
+    // Assert
+    Assert.isFalse(result, 'The excluded job own lease should not count as another executor');
+  }
+
+  @IsTest
+  static void givenFreshLease_whenIsRunning_thenNoQueryIssued() {
+    // Arrange
+    insert as system new ApexJobConfig__c(Enabled__c = false);
+    Test.startTest();
+    final Id executorId = System.enqueueJob(new AsyncApexJobExecutor());
+    Test.stopTest();
+    new ExecutorLeaseImpl().holdFor(executorId);
+    final JobExecutorServiceImpl sut = new JobExecutorServiceImpl();
+    final Integer queriesBefore = Limits.getQueries();
+    // Act
+    sut.isRunning(null);
+    // Assert
+    Assert.areEqual(queriesBefore, Limits.getQueries(), 'A fresh lease should short-circuit the AsyncApexJob query');
+  }
 }
