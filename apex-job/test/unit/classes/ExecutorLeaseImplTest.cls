@@ -1,7 +1,7 @@
 @IsTest
 private class ExecutorLeaseImplTest {
   private static final Integer FRESH_AGE_IN_SECONDS = -30;
-  private static final Integer STALE_AGE_IN_SECONDS = -120;
+  private static final Integer STALE_AGE_IN_SECONDS = -90;
   private static final Integer CUSTOM_ENQUEUE_DELAY = 7;
 
   @IsTest
@@ -129,11 +129,14 @@ private class ExecutorLeaseImplTest {
     mocks.hasDmlRoomSpy.returns(false);
     final ExecutorLease sut = new ExecutorLeaseImpl(mocks.factoryStub);
 
+    final Id holder = jobId();
+
     // Act
-    sut.holdFor(jobId());
+    sut.holdFor(holder);
 
     // Assert
     Expect.that(mocks.errorSpy).hasBeenCalledTimes(1);
+    Assert.isTrue(((String) mocks.errorSpy.getArguments(0).get(0)).contains(holder), 'The skip line should name the job');
     Assert.isNull(ApexJobConfig__c.getOrgDefaults().ExecutorLeaseJobId__c, 'The lease should not be written');
   }
 
@@ -194,6 +197,26 @@ private class ExecutorLeaseImplTest {
 
     // Assert
     Expect.that(mocks.errorSpy).hasBeenCalledTimes(1);
+    final String logged = (String) mocks.errorSpy.getArguments(0).get(0);
+    Assert.isTrue(logged.contains(parent) && logged.contains('DmlException'), 'The release failure line should name the parent job and the exception');
+  }
+
+  @IsTest
+  static void givenHoldWriteThrows_whenHoldFor_thenLogsErrorNamingJob() {
+    // Arrange
+    final Id holder = jobId();
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.getConfigSpy.returns(new ApexJobConfig__c(Id = TestDataFactory.generateUniqueFakeId(ApexJobConfig__c.SObjectType)));
+    mocks.hasDmlRoomSpy.returns(true);
+    final ExecutorLease sut = new ExecutorLeaseImpl(mocks.factoryStub);
+
+    // Act
+    sut.holdFor(holder);
+
+    // Assert
+    Expect.that(mocks.errorSpy).hasBeenCalledTimes(1);
+    final String logged = (String) mocks.errorSpy.getArguments(0).get(0);
+    Assert.isTrue(logged.contains(holder) && logged.contains('DmlException'), 'The hold failure line should name the job and the exception');
   }
 
   private static Id jobId() {

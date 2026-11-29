@@ -1,5 +1,6 @@
 public without sharing class ExecutorLeaseImpl implements ExecutorLease {
   private static final String LEASE_SKIPPED_LOG_PREFIX = 'AsyncJob: executor lease skipped, no DML left for job ';
+  private static final String LEASE_HOLD_FAILED_LOG_PREFIX = 'AsyncJob: executor lease hold failed for job ';
   private static final String LEASE_RELEASE_FAILED_LOG_PREFIX = 'AsyncJob: executor lease release failed for job ';
 
   private final ApexJobFactory factory;
@@ -30,7 +31,12 @@ public without sharing class ExecutorLeaseImpl implements ExecutorLease {
       this.factory.getLogger().error(LEASE_SKIPPED_LOG_PREFIX + queueableJobId);
       return;
     }
-    update as system new ApexJobConfig__c(Id = config.Id, ExecutorLeaseJobId__c = queueableJobId, ExecutorLeaseSince__c = System.now());
+    try {
+      update as system new ApexJobConfig__c(Id = config.Id, ExecutorLeaseJobId__c = queueableJobId, ExecutorLeaseSince__c = System.now());
+    } catch (Exception e) {
+      // a throw here would roll back every chunk this Queueable completed
+      this.factory.getLogger().error(LEASE_HOLD_FAILED_LOG_PREFIX + queueableJobId + ': ' + e.getTypeName() + ': ' + e.getMessage());
+    }
   }
 
   public void releaseFor(final Id parentJobId) {
