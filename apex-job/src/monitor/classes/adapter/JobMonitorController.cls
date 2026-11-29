@@ -115,22 +115,31 @@ public with sharing class JobMonitorController {
     return recoveryCount > 0;
   }
 
+  @TestVisible
+  private static ApexJobConfig__c orgDefaultsRow() {
+    final Id orgDefaultsId = ApexJobConfig__c.getOrgDefaults().Id;
+    if (orgDefaultsId == null) {
+      return new ApexJobConfig__c(SetupOwnerId = UserInfo.getOrganizationId());
+    }
+    return new ApexJobConfig__c(Id = orgDefaultsId);
+  }
+
   @AuraEnabled
   public static Boolean pauseEngine() {
     assertPerm();
-    ApexJobConfig__c cfg = ApexJobConfig__c.getOrgDefaults();
-    cfg.Enabled__c = false;
-    upsert as system cfg;
-    return !cfg.Enabled__c;
+    final ApexJobConfig__c config = orgDefaultsRow();
+    config.Enabled__c = false;
+    upsert as system config;
+    return !config.Enabled__c;
   }
 
   @AuraEnabled
   public static Boolean resumeEngine() {
     assertPerm();
-    ApexJobConfig__c cfg = ApexJobConfig__c.getOrgDefaults();
-    cfg.Enabled__c = true;
-    upsert as system cfg;
-    return cfg.Enabled__c;
+    final ApexJobConfig__c config = orgDefaultsRow();
+    config.Enabled__c = true;
+    upsert as system config;
+    return config.Enabled__c;
   }
 
   @AuraEnabled

@@ -161,6 +161,89 @@ private class JobMonitorControllerTest {
     Assert.isTrue(ApexJobConfig__c.getOrgDefaults().Enabled__c, 'Should persist the engine enabled');
   }
 
+  private static ApexJobConfig__c heldLeaseConfig(final Boolean enabled) {
+    return new ApexJobConfig__c(Enabled__c = enabled, ExecutorLeaseJobId__c = String.valueOf(TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType)), ExecutorLeaseSince__c = LAST_EXECUTION);
+  }
+
+  @IsTest
+  static void givenLeaseHeld_whenPauseEngine_thenLeaseUnchangedAndEngineDisabled() {
+    // Arrange
+    final User manager = createEngineManager();
+    final ApexJobConfig__c held = heldLeaseConfig(true);
+    TestDataFactory.insertAsAdmin(new List<SObject>{ held });
+
+    // Act
+    System.runAs(manager) {
+      JobMonitorController.pauseEngine();
+    }
+
+    // Assert
+    final ApexJobConfig__c result = ApexJobConfig__c.getOrgDefaults();
+    Assert.isFalse(result.Enabled__c, 'Should persist the engine disabled');
+    Assert.areEqual(held.ExecutorLeaseJobId__c, result.ExecutorLeaseJobId__c, 'Should leave the lease holder untouched');
+    Assert.areEqual(held.ExecutorLeaseSince__c, result.ExecutorLeaseSince__c, 'Should leave the lease start untouched');
+  }
+
+  @IsTest
+  static void givenLeaseHeld_whenResumeEngine_thenLeaseUnchangedAndEngineEnabled() {
+    // Arrange
+    final User manager = createEngineManager();
+    final ApexJobConfig__c held = heldLeaseConfig(false);
+    TestDataFactory.insertAsAdmin(new List<SObject>{ held });
+
+    // Act
+    System.runAs(manager) {
+      JobMonitorController.resumeEngine();
+    }
+
+    // Assert
+    final ApexJobConfig__c result = ApexJobConfig__c.getOrgDefaults();
+    Assert.isTrue(result.Enabled__c, 'Should persist the engine enabled');
+    Assert.areEqual(held.ExecutorLeaseJobId__c, result.ExecutorLeaseJobId__c, 'Should leave the lease holder untouched');
+    Assert.areEqual(held.ExecutorLeaseSince__c, result.ExecutorLeaseSince__c, 'Should leave the lease start untouched');
+  }
+
+  @IsTest
+  static void givenNoOrgDefaults_whenResumeEngine_thenOrgDefaultsCreatedEnabled() {
+    // Arrange
+    final User manager = createEngineManager();
+
+    // Act
+    System.runAs(manager) {
+      JobMonitorController.resumeEngine();
+    }
+
+    // Assert
+    final ApexJobConfig__c result = ApexJobConfig__c.getOrgDefaults();
+    Assert.isNotNull(result.Id, 'Should create the org defaults row');
+    Assert.isTrue(result.Enabled__c, 'Should create the row enabled');
+  }
+
+  @IsTest
+  static void givenOrgDefaultsWithLease_whenOrgDefaultsRow_thenCarriesOnlyItsId() {
+    // Arrange
+    TestDataFactory.insertAsAdmin(new List<SObject>{ heldLeaseConfig(true) });
+
+    // Act
+    final ApexJobConfig__c result = JobMonitorController.orgDefaultsRow();
+
+    // Assert
+    // Exact set on purpose: nothing but the key may leave the helper, or a write-back overwrites fields it does not own
+    Assert.areEqual(new Set<String>{ 'Id' }, result.getPopulatedFieldsAsMap().keySet(), 'Should carry nothing but the key');
+    Assert.areEqual(ApexJobConfig__c.getOrgDefaults().Id, result.Id, 'Should target the existing org defaults row');
+  }
+
+  @IsTest
+  static void givenNoOrgDefaults_whenOrgDefaultsRow_thenCarriesOnlyOrgOwner() {
+    // Arrange / Act
+    final ApexJobConfig__c result = JobMonitorController.orgDefaultsRow();
+
+    // Assert
+    // Exact set on purpose: nothing but the owner key may leave the helper
+    Assert.areEqual(new Set<String>{ 'SetupOwnerId' }, result.getPopulatedFieldsAsMap().keySet(), 'Should carry nothing but the owner');
+    Assert.areEqual(UserInfo.getOrganizationId(), result.SetupOwnerId, 'Should be owned by the org');
+  }
+
   @IsTest
   static void givenDisabledEngineAndManagePermission_whenRestartEngine_thenNothingEnqueued() {
     // Arrange
