@@ -81,7 +81,7 @@ public virtual class ApexJobFactoryImpl implements ApexJobFactory {
     return ApexJobFactoryImpl.chunkSizeCalculatorInstance;
   }
 
-  public ConsumptionLearner getConsumptionLearner(final JobDescription__c jobDescription) {
+  public virtual ConsumptionLearner getConsumptionLearner(final JobDescription__c jobDescription) {
     return new AdaptiveConsumptionLearner(jobDescription);
   }
 

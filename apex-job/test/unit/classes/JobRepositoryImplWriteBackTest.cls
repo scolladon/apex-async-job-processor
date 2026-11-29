@@ -6,6 +6,8 @@ private class JobRepositoryImplWriteBackTest {
   private static final Integer EDITED_PRIORITY = 9;
   private static final Integer EDITED_CHUNK_SIZE = 25;
   private static final Integer EDITED_RATE_LIMIT = 5;
+  private static final String FAULTY_PROCESSOR = 'FaultyProcessor';
+  private static final String HEALTHY_PROCESSOR = 'HealthyProcessor';
   private static final Long FIVE_SECONDS_IN_MS = 5000;
 
   @IsTest
@@ -171,6 +173,35 @@ private class JobRepositoryImplWriteBackTest {
     Assert.areEqual(INITIAL_CHUNK_SIZE, persisted.MaxChunkSize__c, 'Chunk size should stay at its learned value');
   }
 
+  @IsTest
+  static void givenLearnerThrowsForOneDescription_whenRecordJobExecution_thenOtherChunkLearnsAndFaultyChunkKeepsOutcome() {
+    // Arrange
+    final JobDescription__c faulty = insertDescription(descriptionBuilder().withName(FAULTY_PROCESSOR).withProcessorName(FAULTY_PROCESSOR).build());
+    final JobDescription__c healthy = insertDescription(descriptionBuilder().withName(HEALTHY_PROCESSOR).withProcessorName(HEALTHY_PROCESSOR).build());
+    final List<JobRequest__c> faultyRequests = selectedRequestOf(faulty);
+    final List<JobRequest__c> healthyRequests = requestsOf(selectedRequestOf(healthy), healthy);
+    final RecordingLogger logger = new RecordingLogger();
+    new ApexJobFactoryImpl().adoptLogger(logger);
+    final ApexJobFactoryImpl factory = new ThrowingLearnerFactory(faulty.Id);
+
+    // Act
+    Test.startTest();
+    recordAll(factory, new List<List<JobRequest__c>>{ faultyRequests, healthyRequests });
+    Test.stopTest();
+
+    // Assert
+    final JobDescription__c persistedFaulty = persisted(faulty.Id);
+    Assert.areEqual(0, [SELECT COUNT() FROM JobRequest__c WHERE JobDescription__c = :faulty.Id WITH SYSTEM_MODE], 'Faulty chunk outcome should still delete its request');
+    Assert.isTrue(persistedFaulty.RateLog__c.endsWith(':1;'), 'Faulty chunk should still count against the rate limit');
+    Assert.isNotNull(persistedFaulty.LastExecutionDateTime__c, 'Faulty chunk should still stamp its last execution');
+    Assert.areEqual(0, persistedFaulty.SuccessStreak__c, 'Learning should be skipped for the faulty chunk');
+    Assert.areEqual(INITIAL_CHUNK_SIZE, persistedFaulty.MaxChunkSize__c, 'Chunk size should not be learned for the faulty chunk');
+    Assert.areEqual(0, [SELECT COUNT() FROM JobRequest__c WHERE JobDescription__c = :healthy.Id WITH SYSTEM_MODE], 'Other chunk should delete its request');
+    Assert.areEqual(1, persisted(healthy.Id).SuccessStreak__c, 'Other chunk should still be learned');
+    Assert.areEqual(1, logger.errors.size(), 'Exactly one learning failure should be logged');
+    Assert.isTrue(logger.errors[0].contains(FAULTY_PROCESSOR) && logger.errors[0].contains('TestException'), 'Log should name the description and the exception');
+  }
+
   private static ApexJobTestFixture.JobDescriptionBuilder descriptionBuilder() {
     return ApexJobTestFixture.aJobDescription()
       .withName(PROCESSOR)
@@ -207,9 +238,30 @@ private class JobRepositoryImplWriteBackTest {
     new JobRepositoryImpl().recordJobExecution(new List<JobExecuted>{ executed }, new TestFinalizerContext(asyncJobId));
   }
 
+  private static List<JobRequest__c> requestsOf(final List<JobRequest__c> selected, final JobDescription__c description) {
+    final List<JobRequest__c> own = new List<JobRequest__c>();
+    for (JobRequest__c request : selected) {
+      if (request.JobDescription__c == description.Id) {
+        own.add(request);
+      }
+    }
+    return own;
+  }
+
+  private static void recordAll(final ApexJobFactoryImpl factory, final List<List<JobRequest__c>> requestsPerChunk) {
+    final List<JobExecuted> executedChunks = new List<JobExecuted>();
+    for (List<JobRequest__c> requests : requestsPerChunk) {
+      final ApexJobResult result = new ApexJobResult(ApexJobStatus.SUCCESS);
+      result.consumedLimits = ApexJobTestFixture.aLimitsUsage().withCpuTime(1).build();
+      executedChunks.add(new JobExecuted(factory, new JobExecutable(factory, requests), result));
+    }
+    final Id asyncJobId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
+    new JobRepositoryImpl(factory).recordJobExecution(executedChunks, new TestFinalizerContext(asyncJobId));
+  }
+
   private static JobDescription__c persisted(final Id descriptionId) {
     return [
-      SELECT Enabled__c, Priority__c, MaxChunkSize__c, SuccessStreak__c, MaxExecutionsPerMinute__c, RateLog__c, ExecutionsInCurrentWindow__c
+      SELECT Enabled__c, Priority__c, MaxChunkSize__c, SuccessStreak__c, MaxExecutionsPerMinute__c, RateLog__c, ExecutionsInCurrentWindow__c, LastExecutionDateTime__c
       FROM JobDescription__c
       WHERE Id = :descriptionId
       WITH SYSTEM_MODE
@@ -232,6 +284,49 @@ private class JobRepositoryImplWriteBackTest {
     }
     public Exception getException() {
       return null;
+    }
+  }
+
+  private class TestException extends Exception {
+  }
+
+  private class ThrowingLearner implements ConsumptionLearner {
+    public void adjustFromSuccess(LimitsUsage consumedLimits, Integer chunkSize) {
+      throw new TestException('learning failed');
+    }
+    public void adjustFromFailure(LimitsUsage consumedLimits, Integer chunkSize) {
+      throw new TestException('learning failed');
+    }
+    public void adjustFromKill(Integer chunkSize, Datetime killedAt) {
+      throw new TestException('learning failed');
+    }
+  }
+
+  private class ThrowingLearnerFactory extends ApexJobFactoryImpl {
+    private Id faultyDescriptionId;
+    public ThrowingLearnerFactory(Id faultyDescriptionId) {
+      this.faultyDescriptionId = faultyDescriptionId;
+    }
+    public override ConsumptionLearner getConsumptionLearner(final JobDescription__c jobDescription) {
+      if (jobDescription.Id == this.faultyDescriptionId) {
+        return new ThrowingLearner();
+      }
+      return super.getConsumptionLearner(jobDescription);
+    }
+  }
+
+  private class RecordingLogger implements ApexJobLogger {
+    public List<String> errors = new List<String>();
+    public List<String> debugs = new List<String>();
+    public Integer flushCount = 0;
+    public void error(String message) {
+      this.errors.add(message);
+    }
+    public void debug(String message) {
+      this.debugs.add(message);
+    }
+    public void flush() {
+      this.flushCount++;
     }
   }
 }

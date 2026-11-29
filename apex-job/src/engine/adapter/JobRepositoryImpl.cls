@@ -2,6 +2,7 @@ public without sharing class JobRepositoryImpl implements JobRepository {
   private static final String JOBIDS_SEP = ';';
   private static final Integer MAX_TRACKED_JOB_IDS = 20;
   private static final Integer ID_15_LENGTH = 15;
+  private static final String LEARNING_FAILED_PREFIX = 'AsyncJob: learning skipped for ';
 
   private ApexJobFactory factory;
 
@@ -77,7 +78,7 @@ public without sharing class JobRepositoryImpl implements JobRepository {
       JobRepositoryImpl.stampJobIds(executed.jobRequests, asyncJobId);
       batch.requestRows.addAll(writeBack.requestRows());
       batch.requestsToDelete.addAll(JobRepositoryImpl.successfulRequestsOf(executed));
-      batch.descriptionRows.addAll(JobRepositoryImpl.descriptionRowsOf(executed, writeBack));
+      batch.descriptionRows.addAll(this.descriptionRowsOf(executed, writeBack));
     }
     Database.update(batch.rows(), false, AccessLevel.SYSTEM_MODE);
     Database.delete(batch.requestsToDelete, false, AccessLevel.SYSTEM_MODE);
@@ -91,12 +92,17 @@ public without sharing class JobRepositoryImpl implements JobRepository {
     return new Map<Id, JobDescription__c>((List<JobDescription__c>) Database.queryWithBinds(soql, binds, AccessLevel.SYSTEM_MODE));
   }
 
-  private static List<JobDescription__c> descriptionRowsOf(final JobExecuted executed, final ExecutionWriteBack writeBack) {
+  private List<JobDescription__c> descriptionRowsOf(final JobExecuted executed, final ExecutionWriteBack writeBack) {
     if (writeBack.isChanged()) {
       return writeBack.outcomeRows();
     }
-    executed.stageLearning();
-    return writeBack.learnedRows();
+    try {
+      executed.stageLearning();
+      return writeBack.learnedRows();
+    } catch (Exception e) {
+      this.factory.getLogger().error(LEARNING_FAILED_PREFIX + executed.describeExecution() + ': ' + e.getTypeName() + ': ' + e.getMessage());
+      return writeBack.outcomeRows();
+    }
   }
 
   private static void stampJobIds(final List<JobRequest__c> requests, final String asyncJobId) {
