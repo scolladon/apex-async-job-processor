@@ -39,6 +39,7 @@ Hexagonal architecture with four layers under `apex-job/src/engine/`:
 │  JobCandidate → JobExecutable → JobExecuted             │
 │  LimitsUsage, ConsumptionModel, ApexJobStatus           │
 │  AdaptiveChunkCalculator, AdaptiveConsumptionLearner    │
+│  ChunkSizeLimit, ExecutionWriteBack                     │
 ├─────────────────────────────────────────────────────────┤
 │                      SERVICE                            │
 │  ApexJobFactory (DI), LimitService, JobExecutorService  │
@@ -67,7 +68,9 @@ Additional directories:
 ```
 ApexJobConfig__c (Hierarchy Custom Setting)
   ├── Enabled__c (Checkbox, default: true)
-  └── EnqueueDelayOutsideBusinessHours__c (Number, default: 0)
+  ├── EnqueueDelayOutsideBusinessHours__c (Number, default: 0)
+  ├── ExecutorLeaseJobId__c (Text, engine-managed)
+  └── ExecutorLeaseSince__c (DateTime, engine-managed)
 
 JobDescription__c [1]                          JobRequest__c [N]
   ├── ProcessorName__c (Text, unique, ext ID)    ├── JobDescription__c (Lookup, required)
@@ -217,7 +220,7 @@ System.enqueueJob(new AsyncApexJobExecutor(), options)
      │     │     other completed chunks → rolledBackBy(): request trace only,
      │     │       description staged as a completed run
      │     │     one engine error line each (logged before recording)
-     │     └── JobRepository.recordJobExecution(results)
+     │     └── JobRepository.recordJobExecution(results) (re-read, write only engine-owned fields)
      │           ├── JobExecuted.stageExecution() per result:
      │           │     ├── request side: completed-run staging or rollback trace
      │           │     ├── Calculate timing metrics
@@ -226,9 +229,11 @@ System.enqueueJob(new AsyncApexJobExecutor(), options)
      │           ├── Database.update(records, allOrNone=false)
      │           └── Database.delete(successfulJobs, allOrNone=false)
      │
+     ├── ExecutorLease.releaseFor(parent job)
+     │
      └── [Block 2: Re-enqueue]
-           ├── delay = 0 if work done and recorded; configured idle delay if idle or if recording threw (results discarded)
-           └── JobExecutorSpawner.enqueue(delay) → chain continues
+           ├── results recorded → JobExecutorSpawner.enqueueContinuation(parent job)
+           └── idle, or recording threw (results discarded) → JobExecutorSpawner.enqueueIdleContinuation(parent job), configured idle delay
 ```
 
 ### Job Request Lifecycle
@@ -259,6 +264,7 @@ All domain classes live under `apex-job/src/engine/domain/classes/`. No database
 | `ApexJobResult` | Execution outcome. Contains `ApexJobStatus` + optional error + mutable `consumedLimits` (populated post-execution by infrastructure). |
 | `ApexJobStatus` | Enum: `READY`, `SUCCESS`, `FAILURE`, `ABORTED`, `KILLED`, `MALFORMED_ARGUMENT`. |
 | `JobRequestArgumentParser` | Parses each `JobRequest__c.Argument__c` via `JSON.deserializeUntyped`, returning a `ParseResult(validArguments, malformedErrors)` so one bad row can't fail the whole chunk. |
+| `ExecutionWriteBack` | Pure value type the repository builds per executed chunk from the selector's copy and the re-read stored row: it yields the request, outcome and learned rows to write and says whether the learning group changed since selection. See Engine write-back. |
 | `ApexJobConstant` | Sentinel values: `UNKNOWN_MAX_CHUNK_SIZE = -1`, `UNKNOWN_SAFETY = 0.74`, `DEFAULT_MAX_CHUNK_SIZE = 50`. |
 | `LimitsUsage` | Map-backed store with 18 typed properties. `dimensions()` returns the canonical ordered list driving the entire system. |
 | `ConsumptionModel` | Flyweight mapping a dimension name to its three `JobDescription__c` field names. `asList()` is lazily cached. |
@@ -276,7 +282,7 @@ All domain classes live under `apex-job/src/engine/domain/classes/`. No database
 
 ### Subdirectories
 
-- `chunk-calculation/` — `ChunkSizeCalculator` interface + `AdaptiveChunkCalculator` implementation.
+- `chunk-calculation/` — `ChunkSizeCalculator` interface + `AdaptiveChunkCalculator` implementation; `ChunkSizeLimit` is the value type behind `MaxChunkSizeLimit__c`: a blank, 0 or negative limit caps nothing.
 - `consumption-learning/` — `ConsumptionLearner` interface + `AdaptiveConsumptionLearner` implementation; `KillRule` holds the kill predicates the learner branches on (floor kill, exhausted attempts).
 
 ---
@@ -295,6 +301,7 @@ getSelector()              → JobSelectorImpl
 getRepository()            → JobRepositoryImpl
 getSpawner()               → JobExecutorQueueableSpawner
 getExecutorService()       → JobExecutorServiceImpl
+getExecutorLease()         → ExecutorLeaseImpl
 getFinalizerAttacher()     → JobExecutorFinalizerAttacherImpl
 getConfigService()         → ApexJobConfigServiceImpl
 getLimitService()           → LimitServiceImpl
@@ -321,7 +328,7 @@ Static singleton holding two per-transaction booleans. `hasExecutedJobs` is set 
 
 ### ApexJobConfigService
 
-Reads `ApexJobConfig__c.getOrgDefaults()` on every call, so a change made earlier in the same transaction is seen (a custom setting read costs no SOQL). Provides `isSystemEnabled()` (global kill switch), `getEnqueueDelayInMinutes()` (idle re-enqueue delay, considering business hours, clamped to [0, 10] minutes) and `getLoggerClassName()` (the configured logger class name, null when unset).
+Reads `ApexJobConfig__c.getOrgDefaults()` on every call, so a change made earlier in the same transaction is seen (a custom setting read costs no SOQL). `getConfig()` is on the port and returns that org default row (the executor lease reads it through the port). Provides `isSystemEnabled()` (global kill switch), `getEnqueueDelayInMinutes()` (idle re-enqueue delay, considering business hours, clamped to [0, 10] minutes) and `getLoggerClassName()` (the configured logger class name, null when unset).
 
 ### JobExecutorService
 
@@ -365,6 +372,61 @@ LIMIT 50
 
 Enqueues the next `AsyncApexJobExecutor` with `QueueableDuplicateSignature` to prevent race-condition double-enqueues. `DuplicateMessageException` is caught and silently dropped. Every enqueue first checks for a free queueable slot (`Limits.getQueueableJobs() < Limits.getLimitQueueableJobs()`) and returns `null` otherwise, ahead of the `isRunning` query. `wakeUp()` is the trigger's entry point: once per transaction, skipped in Batch and `@future` contexts.
 
+Two methods serve the Finalizer. `enqueueContinuation(parentJobId)` enqueues with delay 0 after chunks were recorded; it ignores the parent's own lease and any `Processing` row of the parent, and is blocked by any other running executor or fresh lease of another job. `enqueueIdleContinuation(parentJobId)` enqueues after the configured idle delay when nothing ran; it is blocked only by another `Processing` executor of the class (`JobExecutorService.isProcessing`), not by a lease, since an idle executor holds none and a lease of another job must not postpone the idle chain forever.
+
+### Engine write-back
+
+The `JobDescription__r` the Finalizer holds is the selector's snapshot, taken before the chunk ran. The description has other writers while the chunk runs: the operator (Reset, enable or disable, priority, rate limit, any field edit), subscriber automation on `JobDescription__c`, and, on the residual paths below, an overlapping executor's Finalizer. Writing the snapshot back would revert all of them. So the Finalizer writes only the fields the engine owns, and learns only when no learned field changed since selection.
+
+`JobRepositoryImpl.recordJobExecution` re-reads the stored description rows once (`Database.queryWithBinds`, system mode) and builds one `ExecutionWriteBack` per executed chunk from the selected copy and its stored row. It never writes the selector's copy. Three field groups are written as fresh rows:
+
+| Group | Fields | Written |
+|---|---|---|
+| Request | `Status__c`, `LastExecutionMessage__c`, `NextExecutionDateTime__c`, `AttemptNumber__c`, `LastSelectionDateTime__c`, `LastExecutionDateTime__c`, `WaitTime__c`, `ChunkRunTime__c`, `UnitRunTime__c`, `ProcessingTime__c`, `JobIds__c` | Always |
+| Outcome | `LastExecutionDateTime__c`, `RateLog__c`, `RateBlockedUntil__c`, `ExecutionsInCurrentWindow__c` | Always; the rate entry is recorded on the stored log, so a Reset's clear or an overlapping executor's entry is kept |
+| Learning | every `ConsumptionModel.asList()` field, `MaxChunkSize__c`, `ConsecutiveFailures__c`, `SuccessStreak__c`, `SmallestFailingChunk__c`, `ConsecutiveVariationCount__c`, `KillBackoffUntil__c` | Only when unchanged since selection |
+
+The change check compares the values of the learning group between the selected copy and the stored row. It does not compare `SystemModstamp`: the platform stores audit and DateTime values to the whole second, so a Reset in the same second as the previous write would be invisible. When any learning field differs (a Reset, or another Finalizer's learning), the chunk's learning is discarded and only the outcome group is written. An edit of any other field (priority, rate limit, enable flag) does not skip learning and is never overwritten, since those fields are not in any written group.
+
+The three mechanisms are layers, not alternatives:
+
+| Layer | Protects | What the others leave open |
+|---|---|---|
+| Owned fields only | Fields the engine never writes: `Enabled__c`, `Priority__c`, `MaxExecutionsPerMinute__c`, request `Enabled__c` | A field both the engine and another writer own: Reset writes the model fields and clears the rate log |
+| Re-read of the stored row | The rate log, recorded on the stored log | The re-read alone says nothing about whether learning still applies; learning on the re-read copy would turn a Reset's `-1` into this chunk's size |
+| Learned-field value check | The model: a Reset survives whole whatever second it lands in | Without owned fields it still reverts operator fields on the unchanged path; without the re-read it has nothing to compare and no stored log to record the rate on |
+
+**Per-chunk learning isolation**: `descriptionRowsOf` runs the learner in a `try`. A learning exception is logged as one error line naming the chunk, that chunk's outcome group is still written, and the partial mutations the learner left on the in-memory description are never copied. The other chunks and this chunk's outcome are recorded, so the Finalizer still takes `enqueueContinuation`. A throw from the re-read or from the DML statement itself is a failed recording and keeps the idle delay.
+
+### Executor lease
+
+The engine must know whether another executor is still working, and working includes its Finalizer, where results, rate entries and learning are committed. The platform does not say. The parent `AsyncApexJob` reads `Completed` from inside its own Finalizer. No `AsyncApexJob` row, `JobType` or field tells a pending Finalizer from a committed one. The Queueable and its Finalizer share one request id, so there is no second job to look up. Without more, `isRunning` reports nothing during the Finalizer, and a wake-up or the Watcher starts a second executor that re-runs the same requests. So the engine records the fact itself.
+
+`ExecutorLease` is a port (`service/`) with an adapter `ExecutorLeaseImpl`. The state is two engine-managed fields on the `ApexJobConfig__c` org default, `ExecutorLeaseJobId__c` and `ExecutorLeaseSince__c`, read at no SOQL cost through `ApexJobConfigService.getConfig()` and written with only those two fields.
+
+| State | How it is reached | Effect on `isHeldByOtherThan(id)` |
+|---|---|---|
+| Free | Both fields blank | false |
+| Held | `holdFor(queueableJobId)` as the last act of a Queueable that ran at least one chunk | true for any other job while `ExecutorLeaseSince__c` is less than `EXECUTOR_LEASE_GRACE_MINUTES` (1) old |
+| Released | `releaseFor(parentJobId)` in the parent's Finalizer, same commit as the results; clears only a lease naming that parent, and logs a failed write instead of throwing | false |
+| Stale | The grace elapsed without a release | false: treated as dead |
+
+`JobExecutorServiceImpl.isRunning(id)` is `isHeldByOtherThan(id) || isProcessing(id)`.
+
+**DML reserve and skip**: `LimitServiceImpl` subtracts `ENGINE_RESERVED_DML_STATEMENTS` and `ENGINE_RESERVED_DML_ROWS` (1 each) from the available DML, so chunk sizing leaves room for the lease write. `holdFor` calls `LimitService.hasDmlRoom()` and, when no statement or row is left (a chunk overshot its estimate), skips the write and logs one error naming the job.
+
+Accepted residuals:
+
+| Residual | When | Effect | Bound / why accepted |
+|---|---|---|---|
+| Rollback, early retry | The Queueable ends in `UNHANDLED_EXCEPTION`; its lease write is rolled back | An executor may start during that Finalizer and re-run the rolled-back chunks | They run again anyway; the rate entry is kept by the write-back |
+| No DML room, one possible duplicate | A chunk overshot its estimate and used the reserved statement or row | The lease is skipped (one error line); an overlapping executor may re-run that Queueable's requests once | Rare: the reserve leaves room in the normal case |
+| Finalizer dies | An uncatchable limit in the Finalizer, nothing re-enqueued | The requests rerun after the grace; the chain restarts at the next Watcher tick | 1 minute lease block, at most 5 minutes chain restart |
+| Finalizer pending longer than the grace | A Finalizer still uncommitted after 1 minute | Treated as dead: a second executor may run | The engine's Finalizer is deterministic and fast |
+| Release DML throws | `releaseFor` fails in the Finalizer | One error line; wake-ups and the successor's start are blocked until the lease is stale | Stall at most the grace; nothing lost, the Finalizer still re-enqueues because a continuation ignores its own parent's lease |
+| Same-millisecond start | Two Queueables start together with no Processing row and no lease | Both may run | Exists without the lease, not widened |
+| Reset of an already-reset description | The selected copy is already at the reset values and a Reset lands during the run | The value check sees no change, so this chunk's learning is applied | Harmless: the row then holds what a Reset followed by this chunk would hold |
+
 `ApexJobLogger` exposes `error()`, `debug()` and `flush()`. The engine calls `flush()` in one place: a `finally` around the whole Finalizer body, after recording and re-enqueueing; the Queueable never flushes. Each executor resolves a fresh logger with `ApexJobFactory.newLogger()` when it is created, and both its Queueable and its Finalizer first call `ApexJobFactory.adoptLogger()` with it, so the spawner and every other service log into that one instance, the single Finalizer flush covers the Queueable's lines and its own, and the executor the Finalizer enqueues starts with a fresh logger instead of inheriting the buffered one. Lines logged outside a Queueable and its Finalizer (trigger wake-up, watcher) are never flushed by the engine. The per-chunk Queueable debug line is a bounded summary from `JobExecuted.describeExecution()`: description name, request ids, status. Adapters buffer lines and persist them in `flush()`.
 
 ### ApexJobWatcher — Schedulable Watchdog
@@ -378,6 +440,7 @@ Enqueues the next `AsyncApexJobExecutor` with `QueueableDuplicateSignature` to p
 | `ApexJobRepositoryImpl` | Simple CRUD for `ApexJobManager` public API (insert/update/upsert). |
 | `JobExecutorFinalizerAttacherImpl` | Thin wrapper around `System.attachFinalizer()` for testability. |
 | `ApexJobConfigServiceImpl` | Reads `ApexJobConfig__c` custom setting + `BusinessHours` for off-hours delay. |
+| `ExecutorLeaseImpl` | Implements `ExecutorLease`: holds, checks and releases the executor lease on the `ApexJobConfig__c` org default (`without sharing`). |
 | `ApexJobLoggerImpl` | Delegates to `System.debug()`. |
 | `ApexJobLoggerResolver` | Turns `LoggerClassName__c` into a logger; never throws, falls back to `ApexJobLoggerImpl` with one error line. |
 | `ApexJobFailSafeLogger` | Wraps the subscriber logger; a throw re-routes the line and the failure to `ApexJobLoggerImpl`. |
@@ -419,13 +482,15 @@ ApexJobManager.resetConsumptionModel(processorName);
 
 Implements `Queueable`, `Finalizer`, and `Database.AllowsCallouts`. The same instance serves both roles — Salesforce preserves the object heap across the Queueable→Finalizer boundary, allowing `lastExecutableJob` and `jobExecutionResults` to flow without external storage.
 
-**Queueable phase**: Attaches self as Finalizer, runs an infinite loop querying candidates and executing chunks until no candidates remain or governor limits are exhausted.
+**Queueable phase**: Attaches self as Finalizer, runs an infinite loop querying candidates and executing chunks until no candidates remain or governor limits are exhausted. As its last act, when at least one chunk ran, it holds the executor lease for its own job (`ExecutorLease.holdFor`), after all callouts since DML before a callout drops the callout descriptions.
 
 **Finalizer phase**: Two independent try/catch blocks:
 1. **Persist**: If `UNHANDLED_EXCEPTION`: the chunk in flight (else the last completed one) is recorded `KILLED`; every other completed chunk is recorded rolled back (request status and attempt unchanged, trace written, description learns), one error line each. Persist all results via `recordJobExecution`.
 2. **Re-enqueue**: If system enabled, enqueue the next executor (delay 0 if work done and recorded; configured idle delay if idle or if recording threw, results discarded).
 
-The two-block design ensures a persistence failure does not prevent re-enqueueing.
+The two-block design ensures a persistence failure does not prevent re-enqueueing. Between them the Finalizer releases the lease named by its parent job in the same transaction as the results.
+
+A Queueable also starts only when `isRunning` is false: no other executor is `Processing` and no other job holds a fresh lease.
 
 ---
 
@@ -451,7 +516,7 @@ The calculator iterates all 18 dimensions and takes the **minimum** chunk size a
 
 ### Hard Limits Applied After Model Calculation
 
-1. `MaxChunkSizeLimit__c` — Absolute upper cap (default 50).
+1. `MaxChunkSizeLimit__c` — Absolute upper cap (default 50). A blank, 0 or negative value means no cap (applied through `ChunkSizeLimit`).
 2. `SmallestFailingChunk__c - 1` — Stays below the smallest previously-failing chunk size.
 
 ### Bootstrap Probe
@@ -479,7 +544,7 @@ DEFAULT_KILL_COOLDOWN_COUNT   = 3     (consecutive successes before EWMA resumes
 ### On Success
 
 1. Reset `ConsecutiveFailures = 0`, increment `SuccessStreak`, clear `SmallestFailingChunk = 0`.
-2. Ratchet up `MaxChunkSize = min(max(current, chunkSize), MaxChunkSizeLimit)`.
+2. Ratchet up `MaxChunkSize = min(max(current, chunkSize), MaxChunkSizeLimit)` (no cap when the limit is blank, 0 or negative).
 3. Increase safety by `+SAFETY_STEP` (capped at 0.98).
 4. Per dimension:
    - If the current learned value is unknown (sentinel `0`) → **cold start**: set it directly to the observed value.
@@ -619,7 +684,7 @@ Each request is tried independently in a `try/catch` around `JSON.deserializeUnt
 
 ### Apex Controller
 
-`JobMonitorController` (`with sharing`) provides all backend methods. Read methods respect sharing; mutation methods (`pauseEngine`, `resumeEngine`, `restartEngine`) additionally require the `Manage_Async_Job_Engine` custom permission, enforced via `FeatureManagement.checkPermission`.
+`JobMonitorController` (`with sharing`) provides all backend methods. Read methods respect sharing; mutation methods (`pauseEngine`, `resumeEngine`, `restartEngine`) additionally require the `Manage_Async_Job_Engine` custom permission, enforced via `FeatureManagement.checkPermission`. `pauseEngine` and `resumeEngine` write only `Enabled__c` on the org default row, so the other fields, the engine-managed lease included, are left as stored.
 
 `getEngineStatus()` returns `EngineStatus { enabled, executorCount, watcherScheduled }` in one round trip. `getStatusByProcessor()` counts rows per group only (one query row per group); per-processor statistics come from `getJobDescriptionInfos()`.
 
@@ -695,7 +760,7 @@ Zero changes needed in `AdaptiveChunkCalculator`, `AdaptiveConsumptionLearner`, 
 
 ### allOrNone: false in the Finalizer
 
-The Finalizer is the last opportunity to persist results. Using `allOrNone: false` ensures partial success — one bad record does not block persisting all other results.
+The Finalizer is the last opportunity to persist results. Using `allOrNone: false` ensures partial success — one bad record does not block persisting all other results. The rows written are fresh rows holding only engine-owned fields (see Engine write-back), never the selector's copy of a description.
 
 ### Two-Transaction Architecture
 
@@ -745,7 +810,7 @@ All factory instances are static — one per Apex transaction. This is essential
 
 ### DuplicateSignature on Enqueue
 
-Prevents the race condition where two Finalizers fire simultaneously and double-enqueue. Only one succeeds; the other catches `DuplicateMessageException` silently.
+Prevents the race condition where two Finalizers fire simultaneously and double-enqueue. Only one succeeds; the other catches `DuplicateMessageException` silently. The signature only stops a double enqueue. It does not stop a second executor running chunks while a Finalizer is pending: the executor lease does (see Executor lease).
 
 ### Callout Guard in Selector
 

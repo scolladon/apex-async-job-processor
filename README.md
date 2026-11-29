@@ -167,6 +167,8 @@ Same backlog, drained by one disciplined executor instead of a swarm — plus a 
 
  - Job Description builder: `define()` → chain `processor(String)`, `priority(Integer)`, `minInterval(Integer)`, `maxAttempts(Integer)`, `recurrent()`, `allowedOn(List<String>)`, `allowedBetween(Time, Time)`, then `save()`.
  - Manage descriptions: `enableJobDescription(Id|String)`, `disableJobDescription(Id|String)`, `resetConsumptionModel(String processorName)`.
+   - A Reset made while a chunk of the description runs wins: that chunk's learning is discarded; its outcome and rate-log entry are kept.
+   - An edit of a field the engine does not learn (priority, rate limit, enable flag) during a run is kept and does not discard that chunk's learning.
  - Job Request builder: `request()` → chain `forDescription(Id)` or `forProcessor(String)`, `payload(Object)` or `payloadJson(String)`, `scheduleAt(Datetime)`, then `save()`. Without `scheduleAt`, the request is due as soon as it is inserted (`NextExecutionDateTime__c` defaults to `NOW()`). A request runs when `NextExecutionDateTime__c <= now`; a `null` date (explicit on insert, or left by an update) means not scheduled, so a manual re-queue must set a date.
  - Manage requests: `enableJobRequest(Id)`, `disableJobRequest(Id)`.
 
@@ -307,8 +309,9 @@ Monitoring is possible at all because the backlog lives in _your_ data, not the 
   - Without it, nothing displays.
 
 - **Controls** (calls `JobMonitorController`)
-  - Pause engine → sets `ApexJobConfig__c.Enabled__c = false`.
-  - Resume engine → sets `ApexJobConfig__c.Enabled__c = true`.
+  - Pause engine → sets only `ApexJobConfig__c.Enabled__c = false`.
+  - Resume engine → sets only `ApexJobConfig__c.Enabled__c = true`.
+  - The other org-default fields, the engine-managed executor lease included, are left as stored.
   - Restart executor → enqueues a new `AsyncApexJobExecutor` now.
   - Guard rails: live counts from `AsyncApexJob` for executors and the scheduled watcher.
   - Engine status: one `getEngineStatus()` call (enabled flag, executor count, watcher scheduled).
@@ -328,6 +331,7 @@ Monitoring is possible at all because the backlog lives in _your_ data, not the 
  - `Enabled__c` (Checkbox). Turns the engine on/off.
  - `EnqueueDelayOutsideBusinessHours__c` (0..10). Minutes to wait when outside Business Hours. Default idle delay is 1 minute. Values are clamped to [0,10].
  - `LoggerClassName__c` (Text). Apex class the engine logs through; blank means System.debug.
+ - `ExecutorLeaseJobId__c` (Text) and `ExecutorLeaseSince__c` (DateTime). Engine-managed: do not edit. The platform reports an executor `Completed` while its Finalizer has not committed, and nothing exposes a pending Finalizer, so an executor that ran chunks records its job id here at the end of its Queueable and its Finalizer clears it with the results. While a lease of another job is less than 1 minute old, the engine counts that job as running and does not start a second executor.
 
  ### Plug your logger
 
@@ -448,7 +452,7 @@ Monitoring is possible at all because the backlog lives in _your_ data, not the 
  File: [AdaptiveConsumptionLearner](apex-job/src/engine/domain/classes/consumption-learning/AdaptiveConsumptionLearner.cls)
 
  - Tracks `Base`, `PerItem`, `Safety` per dimension from `ConsumptionModel.asList()` (internally cached).
- - Success: safety +0.05 (capped at 0.98), reset failure count, increment success streak, raise `MaxChunkSize__c` up to `MaxChunkSizeLimit__c`.
+ - Success: safety +0.05 (capped at 0.98), reset failure count, increment success streak, raise `MaxChunkSize__c` up to `MaxChunkSizeLimit__c` (blank or non-positive: no cap).
  - Failure: safety -0.05, track `ConsecutiveFailures__c` and `SmallestFailingChunk__c`.
  - Floor kill: a one-item kill of a description already capped at one item (`SmallestFailingChunk__c` 1 or 2) or with an unknown model resets the model and sets `KillBackoffUntil__c` to the kill time + 5 minutes. When no chunk is in flight the kill is charged to the last completed chunk, so a subscriber logger exhausting a limit can back off an unknown or capped description for one period.
  - Kill: penalize `Base` and `PerItem` by 1.1, lower safety. Reset if failures reach configured max.
@@ -467,7 +471,7 @@ Monitoring is possible at all because the backlog lives in _your_ data, not the 
    - `usable = availableLimit - base`
    - If usable > 0: `chunk = (usable * safety / perItem) + 1`
  - Take the minimum across dimensions.
- - Apply caps: `MaxChunkSizeLimit__c`, `SmallestFailingChunk__c - 1`.
+ - Apply caps: `MaxChunkSizeLimit__c` (a blank, 0 or negative value means no cap), `SmallestFailingChunk__c - 1`.
  - Unknown `MaxChunkSize__c` yields chunk = 1 to bootstrap.
 
  ### Selector (Jar of Rocks)
