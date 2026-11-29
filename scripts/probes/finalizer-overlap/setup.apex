@@ -18,6 +18,9 @@ JobDescription__c description = new JobDescription__c(
 );
 upsert as user description JobDescription__c.ProcessorName__c;
 
+// requests left by an earlier run would be logged under this description and skew the log sum
+delete as user [SELECT Id FROM JobRequest__c WHERE JobDescription__r.ProcessorName__c = :PROCESSOR WITH USER_MODE];
+
 ApexJobConfig__c current = ApexJobConfig__c.getOrgDefaults();
 ApexJobConfig__c engineSwitch = current.Id == null ? new ApexJobConfig__c(SetupOwnerId = UserInfo.getOrganizationId()) : new ApexJobConfig__c(Id = current.Id);
 engineSwitch.Enabled__c = true;

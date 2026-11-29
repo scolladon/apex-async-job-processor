@@ -17,7 +17,7 @@ Run it 3 times for each state.
 
 ## Prerequisites
 
-- A throwaway scratch org with the package deployed
+- A throwaway scratch org with the package deployed (`run.sh` assigns the `AdminAsyncJob` permission set; for `abort-signature.sh`, assign it first)
 - `sf` and `node` on the path
 
 ## Run

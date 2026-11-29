@@ -105,7 +105,7 @@ cleanup_org() {
   apex_inline "ApexJobConfig__c orgConfig = ApexJobConfig__c.getOrgDefaults();
 update as user new ApexJobConfig__c(Id = orgConfig.Id, Enabled__c = false);" \
     || echo "Could not disable the engine: disable it by hand or delete the throwaway org." >&2
-  (cd "$WORK" && sf project delete source -o "$ORG" --no-prompt -d force-app -w 20 >/dev/null 2>&1) \
+  (cd "$WORK" && sf project delete source -o "$ORG" --no-prompt -m ApexTrigger:OverlapProbeSlowFinalizer -m ApexClass:OverlapProbeProcessor -w 20 >/dev/null 2>&1) \
     || echo "Could not remove the probe metadata: delete the throwaway org." >&2
 }
 
@@ -127,7 +127,7 @@ wake_up() {
 }
 
 deploy_probe() {
-  (cd "$WORK" && sf project deploy start "$@" -d force-app -o "$ORG" -w 20)
+  (cd "$WORK" && sf project deploy start "$@" -d force-app -o "$ORG" -w 20 --ignore-conflicts)
 }
 
 require_scratch_org "$ORG"
@@ -139,6 +139,8 @@ if [[ -n "$CHECK_ONLY" ]]; then
 fi
 
 deploy_probe
+# anonymous Apex runs as the user: without the admin permission set the engine fields are invisible
+sf org assign permset -n AdminAsyncJob -o "$ORG" >/dev/null 2>&1 || echo "AdminAsyncJob not assigned (already assigned?)" >&2
 trap 'cleanup_org; rm -rf "$WORK"' EXIT
 sed "s/__RUN_ID__/${RUN_ID}/" "$HERE/setup.apex" >"$WORK/setup.apex"
 sf apex run -o "$ORG" -f "$WORK/setup.apex" >/dev/null

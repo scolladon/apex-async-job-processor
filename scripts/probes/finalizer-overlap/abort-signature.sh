@@ -26,7 +26,10 @@ WORK="$(mktemp -d)"
 readonly WORK
 trap 'rm -rf "$WORK"' EXIT
 
-CREATED_IDS=()
+# try_enqueue runs in command substitutions (subshells), so created ids go to a file, not an array
+CREATED_IDS_FILE="$WORK/created.ids"
+readonly CREATED_IDS_FILE
+: >"$CREATED_IDS_FILE"
 
 # Same signature construction as the spawner's submit, minus its catch of
 # DuplicateMessageException: the probe must observe the exception.
@@ -34,7 +37,7 @@ enqueue_apex() {
   cat <<APEX
 AsyncOptions options = new AsyncOptions();
 options.MinimumQueueableDelayInMinutes = $1;
-options.DuplicateSignature = new QueueableDuplicateSignature.Builder().addInteger($1).addString('AsyncApexJobExecutor').build();
+options.DuplicateSignature = QueueableDuplicateSignature.Builder().addInteger($1).addString('AsyncApexJobExecutor').build();
 try {
   Id jobId = System.enqueueJob(new AsyncApexJobExecutor(), options);
   System.debug(LoggingLevel.ERROR, '${MARKER} ENQUEUED ' + jobId);
@@ -57,7 +60,7 @@ try_enqueue() {
   local result
   result="$(run_apex "$(enqueue_apex "$1")")"
   case "$result" in
-    "${MARKER} ENQUEUED "*) CREATED_IDS+=("${result##* }"); echo "ENQUEUED ${result##* }" ;;
+    "${MARKER} ENQUEUED "*) echo "${result##* }" >>"$CREATED_IDS_FILE"; echo "ENQUEUED ${result##* }" ;;
     "${MARKER} DUPLICATE") echo "DUPLICATE" ;;
     *) echo "Unexpected probe output: '${result}'" >&2; exit 1 ;;
   esac
@@ -90,10 +93,10 @@ wait_for_signature_release() {
 
 abort_created_jobs() {
   local id
-  for id in "${CREATED_IDS[@]}"; do
+  while read -r id; do
     abort_job "$id"
-  done
-  CREATED_IDS=()
+  done <"$CREATED_IDS_FILE"
+  : >"$CREATED_IDS_FILE"
 }
 
 THREW_RUNS=0
@@ -103,7 +106,7 @@ for run in $(seq 1 "$RUNS"); do
   echo "Step 1: waiting for the Watcher signature to be free"
   released_after="$(wait_for_signature_release)"
   [[ "$released_after" != "never" ]] || { echo "Signature never freed before the run: not a clean start" >&2; exit 1; }
-  first_id="${CREATED_IDS[${#CREATED_IDS[@]} - 1]}"
+  first_id="$(tail -n 1 "$CREATED_IDS_FILE")"
   echo "Step 1: enqueued ${first_id} (signature free after ${released_after}s)"
 
   abort_job "$first_id"
