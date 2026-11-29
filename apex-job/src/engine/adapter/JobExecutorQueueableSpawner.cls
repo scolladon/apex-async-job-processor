@@ -37,7 +37,8 @@ public without sharing class JobExecutorQueueableSpawner implements JobExecutorS
   }
 
   public Id enqueueContinuation(final Id parentJobId) {
-    if (this.cannotEnqueue() || this.executorService().isRunning(parentJobId) == true) {
+    // while the parent's lease is fresh every Processing executor is a yielder: waiting on it would stall the chain
+    if (this.cannotEnqueue() || this.executorLease().isHeldByOtherThan(parentJobId) == true) {
       return null;
     }
     return this.submit(CONTINUATION_DELAY_IN_MINUTES);
@@ -72,6 +73,10 @@ public without sharing class JobExecutorQueueableSpawner implements JobExecutorS
 
   private JobExecutorService executorService() {
     return this.factory.getExecutorService();
+  }
+
+  private ExecutorLease executorLease() {
+    return this.factory.getExecutorLease();
   }
 
   private Boolean hasNoQueueableSlotLeft() {

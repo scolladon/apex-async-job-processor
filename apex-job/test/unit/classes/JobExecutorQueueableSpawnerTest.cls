@@ -191,11 +191,11 @@ private class JobExecutorQueueableSpawnerTest {
   }
 
   @IsTest
-  static void givenOtherLeaseOrProcessing_whenEnqueueContinuation_thenReturnsNull() {
+  static void givenLeaseHeldByOtherJob_whenEnqueueContinuation_thenReturnsNull() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
-    mocks.isRunningSpy.returns(true);
+    mocks.isHeldByOtherThanSpy.returns(true);
     final Id parentJobId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
     final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
 
@@ -205,8 +205,34 @@ private class JobExecutorQueueableSpawnerTest {
     Test.stopTest();
 
     // Assert
-    Assert.isNull(result, 'a blocked continuation must not enqueue');
-    Expect.that(mocks.isRunningSpy).hasBeenCalledWith(parentJobId);
+    Assert.isNull(result, 'a fresh lease of another job blocks the continuation');
+    Expect.that(mocks.isHeldByOtherThanSpy).hasBeenCalledWith(parentJobId);
+  }
+
+  // Spec: a Finalizer that recorded results runs while its own lease is fresh, so every Queueable that starts in that
+  // window yields. An idle executor queued earlier can fire then: it yields and is still Processing when this Finalizer
+  // decides. Deferring to it would leave only its idle continuation, stalling the busy chain for the whole idle delay
+  // (observed on a scratch org). So the continuation ignores Processing executors and waits only on another job's lease.
+  @IsTest
+  static void givenYielderProcessingDuringFinalizer_whenEnqueueContinuation_thenEnqueuesWithoutWaitingOnIt() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.isSystemEnabledSpy.returns(true);
+    mocks.isRunningSpy.returns(true);
+    mocks.isProcessingSpy.returns(true);
+    mocks.isHeldByOtherThanSpy.returns(false);
+    final Id parentJobId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
+    final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
+
+    // Act
+    Test.startTest();
+    final Id result = sut.enqueueContinuation(parentJobId);
+    Test.stopTest();
+
+    // Assert
+    Assert.isNotNull(result, 'a yielder processing during the Finalizer must not hold back the busy chain');
+    Expect.that(mocks.isRunningSpy).hasNotBeenCalled();
+    Expect.that(mocks.isProcessingSpy).hasNotBeenCalled();
   }
 
   @IsTest
@@ -214,7 +240,7 @@ private class JobExecutorQueueableSpawnerTest {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
-    mocks.isRunningSpy.returns(false);
+    mocks.isHeldByOtherThanSpy.returns(false);
     final Id parentJobId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
     final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
 
@@ -269,12 +295,15 @@ private class JobExecutorQueueableSpawnerTest {
     Expect.that(mocks.isProcessingSpy).hasBeenCalledWith(parentJobId);
   }
 
+  // Spec: the holder (results) and a yielder (no results) decide at the same time. Neither waits on the other, so the
+  // chain never stops: the holder continues at once and the yielder queues its idle continuation, which yields later
+  // if the chain is still busy. The Queueable start check is the only gate that refuses to run chunks.
   @IsTest
-  static void givenHolderAndYielderFinalizers_whenBothDecide_thenExactlyOneEnqueues() {
+  static void givenHolderAndYielderFinalizers_whenBothDecide_thenHolderContinuesAndYielderQueuesIdle() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
-    mocks.isRunningSpy.returns(true);
+    mocks.isHeldByOtherThanSpy.returns(false);
     mocks.isProcessingSpy.returns(false);
     mocks.getEnqueueDelayInMinutesSpy.returns(1);
     final Id holderId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
@@ -288,9 +317,9 @@ private class JobExecutorQueueableSpawnerTest {
     Test.stopTest();
 
     // Assert
-    Assert.isNull(holderResult, 'the holder sees the yielder processing and defers');
-    Assert.isNotNull(yielderResult, 'the yielder ignores the holder lease and enqueues');
-    Expect.that(mocks.isRunningSpy).hasBeenCalledTimes(1);
+    Assert.isNotNull(holderResult, 'the holder continues without waiting on the yielder');
+    Assert.isNotNull(yielderResult, 'the yielder ignores the holder lease and queues its idle continuation');
+    Expect.that(mocks.isRunningSpy).hasNotBeenCalled();
   }
 
   @IsTest
@@ -298,7 +327,7 @@ private class JobExecutorQueueableSpawnerTest {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
-    mocks.isRunningSpy.returns(false);
+    mocks.isHeldByOtherThanSpy.returns(false);
     final Id parentJobId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
     final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
 
@@ -344,7 +373,7 @@ private class JobExecutorQueueableSpawnerTest {
 
     // Assert
     Assert.isNull(result, 'a disabled engine must not enqueue a continuation');
-    Expect.that(mocks.isRunningSpy).hasNotBeenCalled();
+    Expect.that(mocks.isHeldByOtherThanSpy).hasNotBeenCalled();
   }
 
   @IsTest
