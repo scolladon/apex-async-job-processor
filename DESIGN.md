@@ -177,7 +177,8 @@ External trigger (ApexJobWatcher scheduled job or JobRequest insert trigger)
      │   (once per transaction; skipped in Batch/@future) → enqueue(0)
      ▼
 JobExecutorQueueableSpawner.enqueue()
-     │ (DuplicateSignature prevents double-enqueue)
+     │ (delay-0 enqueues are signed; the Watcher and the idle continuation
+     │  gate on isAlive and enqueue unsigned)
      ▼
 System.enqueueJob(new AsyncApexJobExecutor(), options)
      │
@@ -371,9 +372,11 @@ LIMIT 50
 
 ### JobExecutorQueueableSpawner
 
-Enqueues the next `AsyncApexJobExecutor` with `QueueableDuplicateSignature` to prevent race-condition double-enqueues. `DuplicateMessageException` is caught and silently dropped. Every enqueue first checks for a free queueable slot (`Limits.getQueueableJobs() < Limits.getLimitQueueableJobs()`) and returns `null` otherwise, ahead of the running or lease check. `wakeUp()` is the trigger's entry point: once per transaction, skipped in Batch and `@future` contexts.
+Enqueues the next `AsyncApexJobExecutor`. The delay-0 enqueues (wake-up, monitor restart, continuation) carry a `QueueableDuplicateSignature` to prevent race-condition double-enqueues. A refused signed enqueue logs the held-signature line (debug), the stack trace (debug) and one error, and returns `null`; it never logs "engine killed". Every enqueue first checks for a free queueable slot (`Limits.getQueueableJobs() < Limits.getLimitQueueableJobs()`) and returns `null` otherwise, ahead of the running or lease check. `wakeUp()` is the trigger's entry point: once per transaction, skipped in Batch and `@future` contexts.
 
-Two methods serve the Finalizer. `enqueueContinuation(parentJobId)` enqueues with delay 0 after chunks were recorded; it is blocked only by a fresh lease of another job. It does not wait on a `Processing` executor: while the parent's lease is fresh, every Queueable that starts yields, so a `Processing` executor is a yielder, and waiting on it would leave only that yielder's idle continuation and stall the busy chain for the idle delay. On the residual paths where the parent wrote no lease (rollback, no DML room, a failed hold), the continuation may be enqueued while a real executor is `Processing`: the Queueable start check makes it yield, and a duplicate run would need a second executor in a row that also writes no lease. `enqueueIdleContinuation(parentJobId)` enqueues after the configured idle delay when nothing ran; it is blocked only by another `Processing` executor of the class (`JobExecutorService.isProcessing`), not by a lease, since an idle executor holds none and a lease of another job must not postpone the idle chain forever.
+Two methods serve the Finalizer. `enqueueContinuation(parentJobId)` enqueues with delay 0 after chunks were recorded; it is blocked only by a fresh lease of another job. It does not wait on a `Processing` executor: while the parent's lease is fresh, every Queueable that starts yields, so a `Processing` executor is a yielder, and waiting on it would leave only that yielder's idle continuation and stall the busy chain for the idle delay. On the residual paths where the parent wrote no lease (rollback, no DML room, a failed hold), the continuation may be enqueued while a real executor is `Processing`: the Queueable start check makes it yield, and a duplicate run would need a second executor in a row that also writes no lease. `enqueueIdleContinuation(parentJobId)` enqueues after the configured idle delay when nothing ran, unsigned; it is blocked only by another alive executor of the class (`JobExecutorService.isAlive(parentJobId)`), not by a lease, since an idle executor holds none and a lease of another job must not postpone the idle chain forever.
+
+`enqueue()`, the Watcher's entry point, checks the free slot and the enabled flag, then the lease (`isHeldByOtherThan(null)`), then `isAlive(null)`, and enqueues unsigned with the idle delay. A refused Watcher run logs nothing.
 
 ### Engine write-back
 
@@ -414,6 +417,8 @@ The engine must know whether another executor is still working, and working incl
 
 `JobExecutorServiceImpl.isRunning(id)` is `isHeldByOtherThan(id) || isProcessing(id)`.
 
+`JobExecutorServiceImpl.isAlive(id)` is true when an executor other than `id` is Queued, Holding, Preparing or Processing; it costs one `AsyncApexJob` count. Unlike `isRunning`, it sees an executor that is still waiting for its delay, and it does not see an aborted one.
+
 **DML reserve and skip**: `LimitServiceImpl` subtracts `ENGINE_RESERVED_DML_STATEMENTS` and `ENGINE_RESERVED_DML_ROWS` (1 each) from the available DML, so chunk sizing leaves room for the lease write. `holdFor` calls `LimitService.hasDmlRoom()` and, when no statement or row is left (a chunk overshot its estimate), skips the write and logs one error naming the job. `releaseFor` does the same in the Finalizer, where no reserve applies: a trigger fired by the write-back can spend its budget, and a release DML past the limit would throw an uncatchable `LimitException` that rolls back every recorded result (`scripts/probes/finalizer-budget`).
 
 Accepted residuals:
@@ -434,7 +439,7 @@ Accepted residuals:
 
 ### ApexJobWatcher — Schedulable Watchdog
 
-12 cron jobs (every 5 minutes) call `spawner.enqueue()`. If the executor chain dies unexpectedly, the watcher restarts it within 5 minutes. Scheduling is idempotent — checks for existing `CronTrigger` records before creating.
+12 cron jobs (every 5 minutes) call `spawner.enqueue()`. If the executor chain dies unexpectedly, the watcher restarts it within 5 minutes: it enqueues unless an executor is alive or another job holds a fresh lease, also after an external abort of a queued executor. A refused Watcher run logs nothing. Scheduling is idempotent — checks for existing `CronTrigger` records before creating.
 
 ### Other Adapters
 
@@ -677,7 +682,7 @@ Each request is tried independently in a `try/catch` around `JSON.deserializeUnt
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-**`engineControls`** — Polls every 5 s with one `getEngineStatus()` call (enabled flag, executor count, watcher status); each tick skips its Apex call while the host is hidden (Lightning's page cache keeps the console connected but not rendered after in-app navigation) and polling resumes on the first tick after it is visible again; `disconnectedCallback` clears the timer when the component is removed, and the timer is re-armed after each tick, so a failed call is logged and does not stop polling. Provides pause/resume/restart actions gated by `Manage_Async_Job_Engine` custom permission (client-side check + server-side `assertPerm()`).
+**`engineControls`** — Polls every 5 s with one `getEngineStatus()` call (enabled flag, executor count, watcher status); each tick skips its Apex call while the host is hidden (Lightning's page cache keeps the console connected but not rendered after in-app navigation) and polling resumes on the first tick after it is visible again; `disconnectedCallback` clears the timer when the component is removed, and the timer is re-armed after each tick, so a failed call is logged and does not stop polling. Provides pause/resume/restart/stop actions (Stop's toast shows how many executors were aborted and how many are still finishing) gated by `Manage_Async_Job_Engine` custom permission (client-side check + server-side `assertPerm()`).
 
 **`statusByProcessorTable`** — Polls every 5 s: `getStatusByProcessor()` returns count-only groups (`GROUP BY Status__c, JobDescription__c`), then `getJobDescriptionInfos(ids)` supplies the processor name, the statistics (`MaxChunkSize__c`, `SmallestFailingChunk__c`, `SuccessStreak__c`, `ConsecutiveFailures__c`, `LastExecutionDateTime__c`) and the rate-limit fields, merged per processor. Each tick skips its Apex calls while the host is hidden (Lightning's page cache keeps the console connected but not rendered after in-app navigation); `disconnectedCallback` clears the timer when the component is removed, and the timer is re-armed after each tick, so a failed call does not stop polling.
 
@@ -687,7 +692,7 @@ Each request is tried independently in a `try/catch` around `JSON.deserializeUnt
 
 ### Apex Controller
 
-`JobMonitorController` (`with sharing`) provides all backend methods. Read methods respect sharing; mutation methods (`pauseEngine`, `resumeEngine`, `restartEngine`) additionally require the `Manage_Async_Job_Engine` custom permission, enforced via `FeatureManagement.checkPermission`. `pauseEngine` and `resumeEngine` write only `Enabled__c` on the org default row, so the other fields, the engine-managed lease included, are left as stored.
+`JobMonitorController` (`with sharing`) provides all backend methods. Read methods respect sharing; mutation methods (`pauseEngine`, `resumeEngine`, `restartEngine`, `stopEngine`) additionally require the `Manage_Async_Job_Engine` custom permission, enforced via `FeatureManagement.checkPermission`. `pauseEngine` and `resumeEngine` write only `Enabled__c` on the org default row, so the other fields, the engine-managed lease included, are left as stored. `stopEngine` asserts the permission through `pauseEngine` (the same `Enabled__c` write), then aborts the Queued, Preparing and Holding executors of `AsyncApexJobExecutor` through a `without sharing` inner class, because `System.abortJob` otherwise needs Modify All Data. It leaves a Processing executor to finish (an abort would not stop it and would hide it from every running check) and leaves the lease. It returns `EngineStopResult { abortedCount, runningCount }`.
 
 `getEngineStatus()` returns `EngineStatus { enabled, executorCount, watcherScheduled }` in one round trip. `getStatusByProcessor()` counts rows per group only (one query row per group); per-processor statistics come from `getJobDescriptionInfos()`.
 
@@ -813,7 +818,22 @@ All factory instances are static — one per Apex transaction. This is essential
 
 ### DuplicateSignature on Enqueue
 
-Prevents the race condition where two Finalizers fire simultaneously and double-enqueue. Only one succeeds; the other catches `DuplicateMessageException` silently. The signature only stops a double enqueue. It does not stop a second executor running chunks while a Finalizer is pending: the executor lease does (see Executor lease).
+The signature is the only atomic check between concurrent transactions, so it stays where a hold cannot strand work: the delay-0 paths (wake-up, monitor restart, continuation). It does not stop a second executor running chunks while a Finalizer is pending: the executor lease does (see Executor lease).
+
+The abort hold: an aborted delayed job keeps its signature until its enqueue time plus its delay, and no API reads or releases it. An aborted delay-0 job holds nothing. A dedup key that outlives cancellation is not a liveness signal, so the Watcher and the idle continuation, the two paths a held idle-delay signature would leave dead, gate on `isAlive` and enqueue unsigned.
+
+| Situation | Guard |
+|---|---|
+| Idle chain: executor queued for the idle delay, Watcher tick | `isAlive(null)` sees it and the Watcher does nothing; after an abort it is not alive and the Watcher restarts the chain |
+| Busy chain: delay-0 continuation queued, wake-up or restart before it starts | signature on delay 0 refuses; an aborted delay-0 job holds nothing |
+| Two inserts in two concurrent transactions, nothing running | both pass `isRunning`; the delay-0 signature keeps one |
+| Two idle chains: one chain's Finalizer decides while the other's executor is queued | `isAlive` sees the other executor and the chain defers, whatever the delays |
+| A yielder's idle Finalizer while the busy chain's continuation is queued | `isAlive` sees the continuation and the yielder defers |
+| Wake-up or Restart while an idle chain's executor is queued (`isRunning` ignores Queued) | unchanged on the way in; merged at the first idle Finalizer, as above |
+
+Accepted residuals:
+- Two idle chains from a same-instant race: the Watcher and an idle Finalizer, or two idle Finalizers, read "nothing alive" before either enqueue commits. Each extra chain costs one no-op executor per idle delay. They merge at the first idle Finalizer that sees the other chain's executor alive, and at the latest at the next busy phase; there is no fixed time bound.
+- An idle chain waiting on an older, longer delay: an executor queued with a longer delay (outside business hours, up to 10 minutes) is still queued when the delay becomes shorter, so the idle Finalizer defers to it for one cycle. Inserts still wake the engine at once.
 
 ### Callout Guard in Selector
 
