@@ -55,7 +55,10 @@ is_number() {
 run_apex() {
   local file="$WORK/step.apex" out="$WORK/step.out"
   printf '%s\n' "$1" >"$file"
-  sf apex run -o "$ORG" -f "$file" >"$out"
+  sf apex run -o "$ORG" -f "$file" >"$out" || {
+    cat "$out" >&2
+    return 1
+  }
   grep 'USER_DEBUG' "$out" | grep -o "${MARKER} .*" || true
 }
 
@@ -81,7 +84,7 @@ assign_permission_set() {
 
 # Records Enabled__c of the org default (true, false or ABSENT), enables the engine, records the start time.
 enable_engine() {
-  local out
+  local out start_ms original_enabled
   out="$(run_apex "
 ApexJobConfig__c c = ApexJobConfig__c.getOrgDefaults();
 System.debug(LoggingLevel.ERROR, '${MARKER} ORIGINAL ' + (c.Id == null ? 'ABSENT' : String.valueOf(c.Enabled__c)));
@@ -90,11 +93,13 @@ if (c.Id == null) {
   insert as user new ApexJobConfig__c(SetupOwnerId = UserInfo.getOrganizationId(), Enabled__c = true);
 } else {
   update as user new ApexJobConfig__c(Id = c.Id, Enabled__c = true);
-}")"
-  START_MS="$(field "$out" START)"
-  ORIGINAL_ENABLED="$(field "$out" ORIGINAL)"
-  is_number "$START_MS" || fail "Cannot enable the engine: '${out}'"
-  [[ "$ORIGINAL_ENABLED" =~ ^(true|false|ABSENT)$ ]] || fail "Cannot enable the engine: '${out}'"
+}")" || fail "Cannot enable the engine"
+  start_ms="$(field "$out" START)"
+  original_enabled="$(field "$out" ORIGINAL)"
+  is_number "$start_ms" || fail "Cannot enable the engine: '${out}'"
+  [[ "$original_enabled" =~ ^(true|false|ABSENT)$ ]] || fail "Cannot enable the engine: '${out}'"
+  START_MS="$start_ms"
+  ORIGINAL_ENABLED="$original_enabled"
 }
 
 restore_org() {
@@ -120,7 +125,7 @@ trap 'on_exit; rm -rf "$WORK"' EXIT
 
 abort_job() {
   [[ "$1" =~ ^[a-zA-Z0-9]{15,18}$ ]] || fail "Invalid job id: $1"
-  run_apex "System.abortJob('$1');" >/dev/null
+  run_apex "System.abortJob('$1');" >/dev/null || fail "Cannot abort job $1"
 }
 
 job_status() {
@@ -179,7 +184,7 @@ try {
   e = null;
 }
 System.debug(LoggingLevel.ERROR, '${MARKER} AFTER ' + System.now().getTime());
-System.debug(LoggingLevel.ERROR, '${MARKER} STANDIN ' + e);")"
+System.debug(LoggingLevel.ERROR, '${MARKER} STANDIN ' + e);")" || fail "Cannot enqueue the stand-in"
   T_BEFORE="$(field "$out" BEFORE)"
   T_AFTER="$(field "$out" AFTER)"
   STAND_IN_ID="$(field "$out" STANDIN)"
@@ -229,7 +234,7 @@ hold_established() {
 }
 
 subject_watcher() {
-  run_apex "new ApexJobWatcher().execute(null);" >/dev/null
+  run_apex "new ApexJobWatcher().execute(null);" >/dev/null || fail "Cannot run the Watcher"
   LIVE_AFTER="$(live_count)"
 }
 
