@@ -155,11 +155,11 @@ System.debug(LoggingLevel.ERROR, '${MARKER} DELAY ' + new ApexJobConfigServiceIm
 # Sets DELAY; sets REASON and returns 1 when a precondition fails.
 preconditions() {
   local snapshot waited=0
-  snapshot="$(precondition_snapshot)"
+  snapshot="$(precondition_snapshot)" || fail "Cannot read the preconditions"
   while [[ "$(field "$snapshot" LIVE)" != "0" || "$(field "$snapshot" LEASE)" == "true" ]] && ((waited < PRECONDITION_WAIT_SECONDS)); do
     sleep "$POLL_SECONDS"
     waited=$((waited + POLL_SECONDS))
-    snapshot="$(precondition_snapshot)"
+    snapshot="$(precondition_snapshot)" || fail "Cannot read the preconditions"
   done
   DELAY="$(field "$snapshot" DELAY)"
   [[ "$(field "$snapshot" WATCHERS)" == "0" ]] || { REASON="a Watcher is scheduled"; return 1; }
@@ -229,7 +229,7 @@ timing_guard() {
 
 hold_established() {
   local out
-  out="$(hold_check)"
+  out="$(hold_check)" || fail "Cannot check the hold"
   timing_guard "$out"
 }
 
@@ -240,8 +240,9 @@ subject_watcher() {
 
 # Sets REASON and returns 1 when the idle executor does not complete in time.
 subject_idle() {
-  local id waited=0 status=""
-  id="$(field "$(run_apex "System.debug(LoggingLevel.ERROR, '${MARKER} IDLE ' + new JobExecutorQueueableSpawner().enqueue(0));")" IDLE)"
+  local out id waited=0 status=""
+  out="$(run_apex "System.debug(LoggingLevel.ERROR, '${MARKER} IDLE ' + new JobExecutorQueueableSpawner().enqueue(0));")" || fail "Cannot enqueue the idle executor"
+  id="$(field "$out" IDLE)"
   [[ "$id" =~ ^[a-zA-Z0-9]{15,18}$ ]] || { REASON="the idle executor was not enqueued"; return 1; }
   while [[ "$status" != "Completed" ]] && ((waited < FINALIZER_WAIT_SECONDS)); do
     sleep "$POLL_SECONDS"
