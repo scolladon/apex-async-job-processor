@@ -167,6 +167,8 @@ A description with `MaxExecutionsPerMinute__c` = N runs at most N items in any 6
 - No seed: in the minute after deploy, up to N extra items may be admitted once.
 - Cold start: the probes showed a one-item overrun, so the calculator caps its below-one path by the remaining budget and `JobCandidate` always asks the calculator. Every sizing path re-checks the log.
 
+Throughput impact: [docs/THROUGHPUT.md](docs/THROUGHPUT.md#rate-limited-description)
+
 ---
 
 ## Execution Flow
@@ -331,6 +333,8 @@ Static singleton holding two per-transaction booleans. `hasExecutedJobs` is set 
 ### ApexJobConfigService
 
 Reads `ApexJobConfig__c.getOrgDefaults()` on every call, so a change made earlier in the same transaction is seen (a custom setting read costs no SOQL). `getConfig()` is on the port and returns that org default row (the executor lease reads it through the port). Provides `isSystemEnabled()` (global kill switch), `getEnqueueDelayInMinutes()` (idle re-enqueue delay, considering business hours, clamped to [0, 10] minutes) and `getLoggerClassName()` (the configured logger class name, null when unset).
+
+Throughput impact: [docs/THROUGHPUT.md](docs/THROUGHPUT.md#idle-and-the-idle-delay)
 
 ### JobExecutorService
 
@@ -529,7 +533,9 @@ The calculator iterates all 18 dimensions and takes the **minimum** chunk size a
 
 ### Bootstrap Probe
 
-When `MaxChunkSize__c == -1` (unknown), `JobCandidate` bypasses the calculator entirely and returns `chunkSize = 1`. This single-item probe establishes the initial `base` measurement. Only after `chunkSize > 1` runs does `perItem` get learned.
+When `MaxChunkSize__c == -1` (unknown), `JobCandidate` still asks the calculator, which returns `min(COLD_START_CHUNK_SIZE, remainingRateBudget)`, i.e. `chunkSize = 1` without a rate limit. This single-item probe establishes the initial `base` measurement. Only after `chunkSize > 1` runs does `perItem` get learned.
+
+Throughput impact: [docs/THROUGHPUT.md](docs/THROUGHPUT.md#items-per-hop-steady-state)
 
 ---
 
@@ -594,6 +600,8 @@ KILL    → safety↓, base×1.1, perItem×1.1
           full reset if consecutive failures exceed max attempts
           full reset if safety < 0.5
 ```
+
+Throughput impact: [docs/THROUGHPUT.md](docs/THROUGHPUT.md#warm-up-from-cold-defaults)
 
 ---
 
@@ -778,7 +786,7 @@ The Queueable runs user code; the Finalizer persists results and re-enqueues. Th
 
 A description gets at most one chunk of at most 50 requests per transaction. `JobRepositoryImpl.extractDescriptionIds` feeds the descriptions already executed into `JobSelectorImpl`, which excludes them (`JobDescription__c NOT IN :jobDescriptionIdsToExclude`) and caps rows at `ApexJobConstant.DEFAULT_MAX_CHUNK_SIZE`.
 
-**Cost** (Developer Edition scratch org, 2026-11-25): 1,000 no-op jobs take 25 transactions and 24-47 s, using about 21 ms of the 60,000 ms CPU budget per transaction. A one-transaction prototype did the same work in about 3.2 s.
+Throughput per per-item run time, measured and modelled: [docs/THROUGHPUT.md](docs/THROUGHPUT.md).
 
 **Why it stays:**
 
