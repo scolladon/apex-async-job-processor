@@ -32,6 +32,40 @@ private class JobMonitorControllerTest {
     Assert.isFalse(resultById.containsKey(deleted.Id), 'Should not return the deleted request');
   }
 
+  private static void insertRunnableRequests(final Integer count) {
+    final JobDescription__c description = ApexJobTestFixture.aJobDescription().build();
+    insert as system description;
+    final List<JobRequest__c> requests = new List<JobRequest__c>();
+    for (Integer i = 0; i < count; i++) {
+      requests.add(ApexJobTestFixture.aJobRequest().withJobDescription(description.Id).build());
+    }
+    insert as system requests;
+  }
+
+  @IsTest
+  static void givenThreeRunnableRequests_whenGetJobRequestPageOfTwo_thenTwoReturned() {
+    // Arrange
+    insertRunnableRequests(3);
+
+    // Act
+    final List<JobRequest__c> result = JobMonitorController.getJobRequestPage(2, FIRST_OFFSET);
+
+    // Assert
+    Assert.areEqual(2, result.size(), 'Should return exactly the page size');
+  }
+
+  @IsTest
+  static void givenThreeRunnableRequests_whenGetJobRequestPageFromOffsetOne_thenTwoReturned() {
+    // Arrange
+    insertRunnableRequests(3);
+
+    // Act
+    final List<JobRequest__c> result = JobMonitorController.getJobRequestPage(PAGE_SIZE, 1);
+
+    // Assert
+    Assert.areEqual(2, result.size(), 'Should skip exactly the offset');
+  }
+
   @IsTest
   static void givenRequestsAcrossTwoDescriptionsAndTwoStatuses_whenGetStatusByProcessor_thenQueryRowsEqualGroupCount() {
     // Arrange
@@ -119,6 +153,20 @@ private class JobMonitorControllerTest {
     Assert.areEqual(1, result.executorCount, 'Should count the queued executor');
     Assert.isTrue(result.watcherScheduled, 'Should report the scheduled watcher');
     System.abortJob(executorId);
+  }
+
+  @IsTest
+  static void givenSingleWatcherJobScheduled_whenGetEngineStatus_thenWatcherReported() {
+    // Arrange
+    insert as system new ApexJobConfig__c(Enabled__c = false);
+    Test.startTest();
+    System.schedule('Async Job Watcher single', '0 0 * ? * * *', new ApexJobWatcher());
+
+    // Act
+    final JobMonitorController.EngineStatus result = JobMonitorController.getEngineStatus();
+
+    // Assert
+    Assert.isTrue(result.watcherScheduled, 'Should report a single scheduled watcher');
   }
 
   private static User createEngineManager() {
@@ -449,6 +497,29 @@ private class JobMonitorControllerTest {
     // Assert
     Assert.isNotNull(result, 'Should enqueue an executor');
     System.abortJob(result);
+    Test.stopTest();
+  }
+
+  @IsTest
+  static void givenExecutorQueuedWithNoDelaySignature_whenRestartEngine_thenNothingEnqueued() {
+    // Arrange
+    final User manager = createEngineManager();
+    TestDataFactory.insertAsAdmin(new List<SObject>{ new ApexJobConfig__c(Enabled__c = true) });
+    Test.startTest();
+    final AsyncOptions options = new AsyncOptions();
+    options.MinimumQueueableDelayInMinutes = 0;
+    options.DuplicateSignature = QueueableDuplicateSignature.Builder().addInteger(0).addString(AsyncApexJobExecutor.class.getName()).build();
+    final Id queuedId = System.enqueueJob(new AsyncApexJobExecutor(), options);
+    Id result;
+
+    // Act
+    System.runAs(manager) {
+      result = JobMonitorController.restartEngine();
+    }
+
+    // Assert
+    Assert.isNull(result, 'Should enqueue nothing while an executor holds the no-delay signature');
+    System.abortJob(queuedId);
     Test.stopTest();
   }
 }

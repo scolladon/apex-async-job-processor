@@ -132,19 +132,19 @@ private class JobMonitorControllerStopTest {
     TestDataFactory.insertAsAdmin(new List<SObject>{ new ApexJobConfig__c(Enabled__c = true) });
     Test.startTest();
     final Id executorId = enqueueDelayedExecutor();
-    Boolean refused = false;
+    String refusal;
 
     // Act
     System.runAs(nonManager) {
       try {
         JobMonitorController.stopEngine();
       } catch (JobMonitorController.AuthorizationException ex) {
-        refused = true;
+        refusal = ex.getMessage();
       }
     }
 
     // Assert
-    Assert.isTrue(refused, 'Should refuse a user without the permission');
+    Assert.areEqual('Missing permission: ' + MANAGE_ENGINE_PERMISSION, refusal, 'Should refuse a user without the permission and name it');
     Assert.isTrue(ApexJobConfig__c.getOrgDefaults().Enabled__c, 'Should leave the engine enabled');
     Assert.areEqual('Queued', statusOf(executorId), 'Should leave the executor queued');
     System.abortJob(executorId);
@@ -153,8 +153,46 @@ private class JobMonitorControllerStopTest {
 
   private class NoOpQueueable implements Queueable {
     public void execute(final QueueableContext context) {
-      System.debug(LoggingLevel.FINEST, 'no-op');
+      Assert.isNotNull(context, 'a queueable always receives its context');
     }
+  }
+
+  private class EngineStatusObserver implements ProcessingExecutorProbe.Observer {
+    public Object observe() {
+      return JobMonitorController.getEngineStatus().executorCount;
+    }
+  }
+
+  private class AbortWaitingExecutorsObserver implements ProcessingExecutorProbe.Observer {
+    public Object observe() {
+      final JobMonitorController.ExecutorAborter sut = new JobMonitorController.ExecutorAborter();
+      return sut.abortWaitingExecutors();
+    }
+  }
+
+  @IsTest
+  static void givenRunningExecutor_whenGetEngineStatusFromInsideIt_thenCountsIt() {
+    // Arrange
+    final ProcessingExecutorProbe.Observer observer = new EngineStatusObserver();
+
+    // Act
+    final Object result = ProcessingExecutorProbe.observeWhileProcessing(observer);
+
+    // Assert
+    Assert.areEqual(1, result, 'The running executor should be counted by the engine status');
+  }
+
+  @IsTest
+  static void givenRunningExecutor_whenAbortWaitingExecutorsFromInsideIt_thenCountsItRunningAndAbortsNothing() {
+    // Arrange
+    final ProcessingExecutorProbe.Observer observer = new AbortWaitingExecutorsObserver();
+
+    // Act
+    final JobMonitorController.EngineStopResult result = (JobMonitorController.EngineStopResult) ProcessingExecutorProbe.observeWhileProcessing(observer);
+
+    // Assert
+    Assert.areEqual(1, result.runningCount, 'Should count the running executor');
+    Assert.areEqual(0, result.abortedCount, 'Should not abort the running executor');
   }
 
   @IsTest
