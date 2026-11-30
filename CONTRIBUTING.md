@@ -66,6 +66,23 @@ Husky's `pre-commit` runs `lint-staged`, which invokes `sf code-analyzer run -t 
 - Cover edge cases, governor limits behavior, and permissions. Aim for 100% coverage with util tests.
 - Use `ApexJobTestFixture` and `ApexJobTestMock` in to configure tests.
 
+## Local mutation testing
+`scripts/mutation/run.sh` mutates one production class with the `apex-mutation-testing` plugin against a local `aer` server, with no org involved. It lists the mutants your tests do not kill. A local score is indicative; a gated score comes from running the plugin against an org.
+- Prerequisites: `aer` on PATH (`aer --version`; measured with v1.6.28 on the free plan), `sf plugins install apex-mutation-testing@2.0.0`, node 22, and network access for the Apex Mockery clone (or `MOCKERY_DIR`).
+- Run one class, all targets, or one test class:
+  ```
+  scripts/mutation/run.sh JobExecutorServiceImpl JobExecutorServiceImplTest
+  scripts/mutation/run.sh --all
+  scripts/mutation/run.sh --tests JobMonitorControllerStopTest
+  ```
+- `--all` runs every line of `scripts/mutation/targets.conf` (`<Class> <TestClass[,TestClass...]>`) and exits with the worst status. `--tests` runs one test class on aer and prints each failing method; use it to name the method behind a baseline refusal.
+- Output: `SCORE <Class> <score>`, `REPORT <path>/index.html`, then one line per surviving mutant: `<File>.cls:<line> [Survived|NoCoverage] <Mutator>: <replacement> | <source line>`. `REFUSED <Class>: <message>` when the baseline fails.
+- Exit codes: 0 run complete (survivors are listed, not a failure), 1 the baseline (or `--tests`) has a failing test on aer, 2 usage, a missing tool or a setup error, 130 interrupted.
+- Knobs: `AER_PORT` (8787), `BASELINE_ATTEMPTS` (2, each with a fresh server; the baseline is occasionally intermittent), `SERVER_READY_SECONDS` (120), `MOCKERY_DIR` (a checkout of Apex Mockery v3.0.0 holding `force-app/src`; unset, v3.0.0 is cloned into a temporary directory), `OUT_DIR` (keeps the project and the reports in `<OUT_DIR>/<Class>/`; unset, a temporary directory).
+- The plugin refuses to mutate when any method of the listed test classes fails on aer. A method aer cannot run goes in `scripts/mutation/parity-gaps.conf` (`<TestClass>.<method>  # reason`); `run.sh` strips its `@IsTest` in a temporary copy, never in the worktree. The mutants only that method kills are proved by hand-applying the mutant to a throwaway scratch org and running the test there.
+- The aer free plan stops a server after 5 minutes: `run.sh` starts one server per class, so a class must finish inside it. Run classes one at a time in the foreground.
+- `run.sh` writes the `aer-local` alias to your `sf` configuration. It only talks to `127.0.0.1`: never point it at a real org.
+
 ## Architecture Notes
 - Limits calculations live in `LimitServiceImpl` and are mapped onto the simple DTO `LimitsUsage`.
 - Job filtering is performed in `JobSelectorImpl` using available limits and buffer handling.

@@ -1,0 +1,224 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const HARNESS = fileURLToPath(new URL("./harness.mjs", import.meta.url));
+const RUN_SH = fileURLToPath(new URL("./run.sh", import.meta.url));
+const USAGE_EXIT = 2;
+const REFUSAL = "Original tests failed! Cannot proceed with mutation testing.";
+
+const SOURCE = ["public class Sample {", "  Integer a = 1;", "  Integer b = 2;", "}"].join("\n");
+
+const mutant = (status, line, replacement) => ({
+  status,
+  mutatorName: "ArithmeticOperatorMutator",
+  replacement,
+  location: { start: { line } }
+});
+
+const REPORT = {
+  files: {
+    "force-app/main/default/classes/Sample.cls": {
+      source: SOURCE,
+      mutants: [mutant("Killed", 1, "k"), mutant("Survived", 2, "x"), mutant("NoCoverage", 3, "y")]
+    }
+  }
+};
+
+const htmlOf = (report) => `<html><script id="mutation-report-data" type="application/json">${JSON.stringify(report)}</script></html>`;
+
+const loadHarness = () => import("./harness.mjs");
+
+describe("parseReport", () => {
+  it("Given a report page When parsed Then the embedded payload is returned", async () => {
+    // Arrange
+    const { parseReport } = await loadHarness();
+    const sut = parseReport;
+    // Act
+    const result = sut(htmlOf(REPORT));
+    // Assert
+    assert.deepEqual(result, REPORT);
+  });
+
+  it("Given a page without payload When parsed Then it throws naming the payload", async () => {
+    // Arrange
+    const { parseReport } = await loadHarness();
+    const sut = parseReport;
+    // Act
+    const act = () => sut("<html></html>");
+    // Assert
+    assert.throws(act, /mutation-report-data/);
+  });
+});
+
+describe("survivorLines", () => {
+  it("Given killed, survived and uncovered mutants When listed Then only the last two appear in report order", async () => {
+    // Arrange
+    const { survivorLines } = await loadHarness();
+    const sut = survivorLines;
+    // Act
+    const result = sut(REPORT);
+    // Assert
+    assert.deepEqual(result, ["Sample.cls:2 [Survived] ArithmeticOperatorMutator: x | Integer a = 1;", "Sample.cls:3 [NoCoverage] ArithmeticOperatorMutator: y | Integer b = 2;"]);
+  });
+});
+
+describe("scoreOf", () => {
+  it("Given a successful plugin result When read Then the score is returned", async () => {
+    // Arrange
+    const { scoreOf } = await loadHarness();
+    const sut = scoreOf;
+    // Act
+    const result = sut({ status: 0, result: { score: 85.5 } });
+    // Assert
+    assert.deepEqual(result, { score: 85.5, message: null });
+  });
+
+  it("Given a refused plugin result When read Then the score is null and the message is kept", async () => {
+    // Arrange
+    const { scoreOf } = await loadHarness();
+    const sut = scoreOf;
+    // Act
+    const result = sut({ status: 1, message: REFUSAL });
+    // Assert
+    assert.deepEqual(result, { score: null, message: REFUSAL });
+  });
+});
+
+describe("parityMethods", () => {
+  const CONF = ["# header", "", "FirstTest.methodOne  # reason one", "FirstTest.methodTwo", "SecondTest.methodThree  # reason three"].join("\n");
+
+  it("Given a conf with comments and two classes When filtered by the listed classes Then only those methods are returned", async () => {
+    // Arrange
+    const { parityMethods } = await loadHarness();
+    const sut = parityMethods;
+    // Act
+    const result = sut(CONF, ["FirstTest"]);
+    // Assert
+    assert.deepEqual(result, { FirstTest: ["methodOne", "methodTwo"] });
+  });
+
+  it("Given a malformed line When parsed Then it throws naming the line number", async () => {
+    // Arrange
+    const { parityMethods } = await loadHarness();
+    const sut = parityMethods;
+    // Act
+    const act = () => sut("# ok\nnodothere", ["FirstTest"]);
+    // Assert
+    assert.throws(act, /line 2/);
+  });
+});
+
+describe("untest", () => {
+  const CLASS = ["@IsTest", "private class T {", "  @IsTest", "  static void first() {}", "  @IsTest", "  static void second() {}", "  static void plain() {}", "}"].join("\n");
+
+  it("Given two annotated methods When one is untested Then only that one loses its annotation", async () => {
+    // Arrange
+    const { untest } = await loadHarness();
+    const sut = untest;
+    // Act
+    const result = sut(CLASS, ["first"]);
+    // Assert
+    assert.equal(result.split("\n").filter((l) => l.trim() === "@IsTest").length, 2);
+    assert.ok(result.includes("  @IsTest\n  static void second()"));
+    assert.ok(!result.includes("  @IsTest\n  static void first()"));
+  });
+
+  it("Given an unknown method When untested Then it throws naming the method", async () => {
+    // Arrange
+    const { untest } = await loadHarness();
+    const sut = untest;
+    // Act
+    const act = () => sut(CLASS, ["ghost"]);
+    // Assert
+    assert.throws(act, /ghost/);
+  });
+
+  it("Given a method without annotation When untested Then it throws naming the method", async () => {
+    // Arrange
+    const { untest } = await loadHarness();
+    const sut = untest;
+    // Act
+    const act = () => sut(CLASS, ["plain"]);
+    // Assert
+    assert.throws(act, /plain/);
+  });
+});
+
+describe("failingMethods", () => {
+  it("Given a test run with a failure When listed Then the failing method and its truncated message appear", async () => {
+    // Arrange
+    const { failingMethods } = await loadHarness();
+    const sut = failingMethods;
+    const json = {
+      result: {
+        tests: [
+          { MethodName: "good", Outcome: "Pass", Message: null },
+          { MethodName: "bad", Outcome: "Fail", Message: "x".repeat(300) }
+        ]
+      }
+    };
+    // Act
+    const result = sut(json);
+    // Assert
+    assert.deepEqual(result, [`bad | ${"x".repeat(200)}`]);
+  });
+});
+
+const run = (file, args, env = {}) => spawnSync("bash", [file, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
+
+describe("harness CLI", () => {
+  it("Given an unknown command When run Then it exits 2 with usage on stderr", () => {
+    // Arrange
+    const sut = HARNESS;
+    // Act
+    const result = spawnSync(process.execPath, [sut, "bogus"], { encoding: "utf8" });
+    // Assert
+    assert.equal(result.status, USAGE_EXIT);
+    assert.match(result.stderr, /Usage/);
+  });
+});
+
+describe("run.sh", () => {
+  it("Given no argument When run Then it exits 2 with usage", () => {
+    // Arrange
+    const sut = RUN_SH;
+    // Act
+    const result = run(sut, []);
+    // Assert
+    assert.equal(result.status, USAGE_EXIT);
+    assert.match(result.stderr, /Usage/);
+  });
+
+  it("Given --tests without a class When run Then it exits 2", () => {
+    // Arrange
+    const sut = RUN_SH;
+    // Act
+    const result = run(sut, ["--tests"]);
+    // Assert
+    assert.equal(result.status, USAGE_EXIT);
+  });
+
+  it("Given a non numeric AER_PORT When run Then it exits 2 naming the knob", () => {
+    // Arrange
+    const sut = RUN_SH;
+    // Act
+    const result = run(sut, ["Cls", "ClsTest"], { AER_PORT: "abc" });
+    // Assert
+    assert.equal(result.status, USAGE_EXIT);
+    assert.match(result.stderr, /AER_PORT/);
+  });
+
+  it("Given a PATH without aer When run Then it exits 2 naming aer", () => {
+    // Arrange
+    const sut = RUN_SH;
+    const bareNodePath = [path.dirname(process.execPath), "/usr/bin", "/bin"].join(":");
+    // Act
+    const result = run(sut, ["Cls", "ClsTest"], { PATH: bareNodePath, MOCKERY_DIR: "/nonexistent" });
+    // Assert
+    assert.equal(result.status, USAGE_EXIT);
+    assert.match(result.stderr, /aer/);
+  });
+});

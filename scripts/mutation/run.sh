@@ -1,0 +1,277 @@
+#!/usr/bin/env bash
+# Local mutation testing: mutates one engine class on a local aer server with apex-mutation-testing.
+# Usage: run.sh <Class> <TestClass[,TestClass...]> | run.sh --all | run.sh --tests <TestClass>
+# Exit: 0 run complete (survivors are listed, not a failure), 1 the baseline (or --tests) has a failing test on aer,
+#       2 usage, a missing tool or a setup error, 130 interrupted.
+set -euo pipefail
+
+readonly AER_PORT="${AER_PORT:-8787}"
+readonly BASELINE_ATTEMPTS="${BASELINE_ATTEMPTS:-2}"
+readonly SERVER_READY_SECONDS="${SERVER_READY_SECONDS:-120}"
+readonly MOCKERY_DIR="${MOCKERY_DIR:-}"
+readonly OUT_DIR="${OUT_DIR:-}"
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$HERE/../.." && pwd)"
+readonly HERE REPO_ROOT
+readonly HARNESS="$HERE/harness.mjs"
+readonly PARITY_CONF="$HERE/parity-gaps.conf"
+readonly TARGETS_CONF="$HERE/targets.conf"
+readonly SEED_TOKEN='00D000000000000!local'
+readonly ORG_ALIAS="aer-local"
+readonly API_VERSION="68.0"
+readonly PERMISSION_SET="AdminAsyncJob"
+readonly MOCKERY_TAG="v3.0.0"
+readonly MOCKERY_URL="https://github.com/scolladon/apex-mockery.git"
+readonly REFUSAL="Original tests failed! Cannot proceed with mutation testing."
+readonly READY_MARKER="listening on"
+readonly USAGE_EXIT=2
+
+SERVER_PID=""
+SERVER_LOG=""
+SERVED_DIR=""
+MOCKERY_SRC=""
+PROJECT_DIR=""
+TEMP_DIRS=()
+
+usage() {
+  cat >&2 <<'USAGE'
+Usage: run.sh <Class> <TestClass[,TestClass...]>
+       run.sh --all
+       run.sh --tests <TestClass>
+Knobs: AER_PORT (8787), BASELINE_ATTEMPTS (2), SERVER_READY_SECONDS (120), MOCKERY_DIR (clone when unset), OUT_DIR (temp when unset)
+USAGE
+}
+
+fail() {
+  echo "run.sh: $*" >&2
+  exit "$USAGE_EXIT"
+}
+
+make_temp_dir() {
+  local dir
+  dir="$(mktemp -d)" || return 1
+  TEMP_DIRS+=("$dir")
+  echo "$dir"
+}
+
+on_exit() {
+  stop_server
+  if ((${#TEMP_DIRS[@]})); then
+    rm -rf "${TEMP_DIRS[@]}"
+  fi
+}
+
+is_positive_integer() {
+  [[ "$1" =~ ^[1-9][0-9]*$ ]]
+}
+
+require_tools() {
+  local tool
+  for tool in aer sf node; do
+    command -v "$tool" >/dev/null 2>&1 || fail "$tool is required on PATH"
+  done
+  if [[ -z "$MOCKERY_DIR" ]]; then
+    command -v git >/dev/null 2>&1 || fail "git is required on PATH to clone Apex Mockery (or set MOCKERY_DIR)"
+  fi
+  sf apex mutation test run --help >/dev/null 2>&1 || fail "the apex-mutation-testing plugin is not installed (sf plugins install apex-mutation-testing@2.0.0)"
+}
+
+mockery_src() {
+  if [[ -n "$MOCKERY_DIR" ]]; then
+    [[ -d "$MOCKERY_DIR/force-app/src" ]] || return 1
+    MOCKERY_SRC="$MOCKERY_DIR/force-app/src"
+    return 0
+  fi
+  local clone
+  clone="$(make_temp_dir)" || return 1
+  git clone --quiet --depth 1 --branch "$MOCKERY_TAG" "$MOCKERY_URL" "$clone" || return 1
+  MOCKERY_SRC="$clone/force-app/src"
+}
+
+port_is_free() {
+  ! (exec 3<>"/dev/tcp/127.0.0.1/$AER_PORT") 2>/dev/null
+}
+
+find_test_file() {
+  find "$1/apex-job/test" -name "$2.cls" | head -n 1
+}
+
+strip_parity_gaps() {
+  local copy="$1" tests="$2" testClass method file
+  local gaps
+  gaps="$(node "$HARNESS" parity "$PARITY_CONF" "$tests")" || return 1
+  while read -r testClass method; do
+    [[ -n "$testClass" ]] || continue
+    file="$(find_test_file "$copy" "$testClass")"
+    [[ -n "$file" ]] || return 1
+    node "$HARNESS" untest "$file" "$method" || return 1
+  done <<<"$gaps"
+}
+
+served_source() {
+  local tests="$1" gaps copy
+  gaps="$(node "$HARNESS" parity "$PARITY_CONF" "$tests")" || return 1
+  if [[ -z "$gaps" ]]; then
+    SERVED_DIR="$REPO_ROOT"
+    return 0
+  fi
+  copy="$(make_temp_dir)" || return 1
+  cp -R "$REPO_ROOT/apex-job" "$copy/" || return 1
+  strip_parity_gaps "$copy" "$tests" || return 1
+  SERVED_DIR="$copy"
+}
+
+wait_for_server() {
+  local deadline=$((SECONDS + SERVER_READY_SECONDS))
+  while true; do
+    grep -q "$READY_MARKER" "$SERVER_LOG" && return 0
+    kill -0 "$SERVER_PID" 2>/dev/null || return 1
+    ((SECONDS < deadline)) || return 1
+    sleep 1
+  done
+}
+
+start_server() {
+  port_is_free || { echo "run.sh: 127.0.0.1:$AER_PORT is already in use (set AER_PORT)" >&2; return 2; }
+  SERVER_LOG="$(make_temp_dir)/server.log" || return 2
+  AER_SEED_SESSION_TOKEN="$SEED_TOKEN" aer server "$SERVED_DIR/apex-job/src" "$SERVED_DIR/apex-job/test" "$MOCKERY_SRC" \
+    --addr "127.0.0.1:$AER_PORT" --api-version "$API_VERSION" -p "$PERMISSION_SET" >"$SERVER_LOG" 2>&1 &
+  SERVER_PID=$!
+  wait_for_server || { echo "run.sh: aer server not ready: $(tail -n 3 "$SERVER_LOG")" >&2; return 2; }
+}
+
+stop_server() {
+  if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
+    kill "$SERVER_PID" 2>/dev/null || true
+    wait "$SERVER_PID" 2>/dev/null || true
+  fi
+  SERVER_PID=""
+}
+
+login() {
+  SF_ACCESS_TOKEN="$SEED_TOKEN" sf org login access-token -r "http://127.0.0.1:$AER_PORT" -a "$ORG_ALIAS" --no-prompt >/dev/null 2>&1
+}
+
+prepare_project() {
+  if [[ -n "$OUT_DIR" ]]; then
+    mkdir -p "$OUT_DIR" || return 1
+    PROJECT_DIR="$(cd "$OUT_DIR" && pwd)"
+  else
+    PROJECT_DIR="$(make_temp_dir)" || return 1
+  fi
+  mkdir -p "$PROJECT_DIR/force-app" || return 1
+  printf '{"packageDirectories":[{"path":"force-app","default":true}],"sourceApiVersion":"%s"}\n' "$API_VERSION" >"$PROJECT_DIR/sfdx-project.json"
+}
+
+plugin_run() {
+  local class="$1" tests="$2" json="$3" status=0
+  mkdir -p "$PROJECT_DIR/$class" || return 2
+  (cd "$PROJECT_DIR" && sf apex mutation test run -o "$ORG_ALIAS" -c "$class" -t "$tests" -r "$class" --json) >"$json" 2>"$json.err" || status=$?
+  [[ -s "$json" ]] || { echo "run.sh: the plugin printed nothing (exit $status): $(tail -n 3 "$json.err")" >&2; return 2; }
+}
+
+report_class() {
+  local class="$1" score="$2"
+  echo "SCORE $class $score"
+  echo "REPORT $PROJECT_DIR/$class/index.html"
+  node "$HARNESS" survivors "$PROJECT_DIR/$class/index.html"
+}
+
+classify_failure() {
+  grep -qF "$REFUSAL" "$1" && return 1
+  cat "$1" >&2
+  return 2
+}
+
+attempt_class() {
+  local class="$1" tests="$2" json score
+  start_server || return 2
+  login || { echo "run.sh: cannot log in to the local aer server" >&2; return 2; }
+  json="$PROJECT_DIR/$class.json"
+  plugin_run "$class" "$tests" "$json" || return 2
+  stop_server
+  score="$(node "$HARNESS" score "$json" 2>"$json.msg")" || { classify_failure "$json.msg"; return $?; }
+  report_class "$class" "$score"
+}
+
+refusal_message() {
+  cat "$1.msg"
+}
+
+mutate_class() {
+  local class="$1" tests="$2" attempt status=0
+  served_source "$tests" || fail "cannot build the served source for $tests"
+  prepare_project || fail "cannot prepare the temporary project"
+  for ((attempt = 1; attempt <= BASELINE_ATTEMPTS; attempt++)); do
+    status=0
+    attempt_class "$class" "$tests" || status=$?
+    stop_server
+    ((status == 1)) || return "$status"
+  done
+  echo "REFUSED $class: $(refusal_message "$PROJECT_DIR/$class.json")"
+  return 1
+}
+
+run_tests() {
+  local test_class="$1" json status=0
+  SERVED_DIR="$REPO_ROOT"
+  prepare_project || fail "cannot prepare the temporary project"
+  start_server || return 2
+  login || { echo "run.sh: cannot log in to the local aer server" >&2; return 2; }
+  json="$PROJECT_DIR/tests-$test_class.json"
+  (cd "$PROJECT_DIR" && sf apex run test -o "$ORG_ALIAS" -n "$test_class" -y -w 5 --json) >"$json" 2>/dev/null || status=$?
+  stop_server
+  [[ -s "$json" ]] || { echo "run.sh: the test run printed nothing (exit $status)" >&2; return 2; }
+  report_failures "$json"
+}
+
+report_failures() {
+  local failures
+  failures="$(node "$HARNESS" failing "$1")" || return 2
+  [[ -z "$failures" ]] && return 0
+  echo "$failures"
+  return 1
+}
+
+run_all() {
+  local class tests status worst=0
+  while read -r class tests; do
+    [[ -z "$class" || "$class" == \#* ]] && continue
+    status=0
+    mutate_class "$class" "$tests" || status=$?
+    ((status > worst)) && worst=$status
+  done <"$TARGETS_CONF"
+  return "$worst"
+}
+
+validate_knobs() {
+  is_positive_integer "$AER_PORT" || fail "AER_PORT must be a positive integer"
+  is_positive_integer "$BASELINE_ATTEMPTS" || fail "BASELINE_ATTEMPTS must be a positive integer"
+  is_positive_integer "$SERVER_READY_SECONDS" || fail "SERVER_READY_SECONDS must be a positive integer"
+}
+
+dispatch() {
+  case "${1:-}" in
+    --all) run_all ;;
+    --tests) run_tests "$2" ;;
+    *) mutate_class "$1" "$2" ;;
+  esac
+}
+
+main() {
+  local mode="${1:-}"
+  case "$mode" in
+    --all) (($# == 1)) || { usage; exit "$USAGE_EXIT"; } ;;
+    --tests) (($# == 2)) || { usage; exit "$USAGE_EXIT"; } ;;
+    *) (($# == 2)) || { usage; exit "$USAGE_EXIT"; } ;;
+  esac
+  validate_knobs
+  require_tools
+  mockery_src || fail "cannot get Apex Mockery (MOCKERY_DIR must hold force-app/src)"
+  dispatch "$@"
+}
+
+trap on_exit EXIT
+trap 'exit 130' INT TERM
+main "$@"
