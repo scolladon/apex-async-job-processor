@@ -212,6 +212,7 @@ private class JobRepositoryImplWriteBackTest {
     Assert.areEqual(1, persisted(healthy.Id).SuccessStreak__c, 'Other chunk should still be learned');
     Assert.areEqual(1, logger.errors.size(), 'Exactly one learning failure should be logged');
     Assert.isTrue(logger.errors[0].contains(FAULTY_PROCESSOR) && logger.errors[0].contains('TestException'), 'Log should name the description and the exception');
+    Assert.isTrue(logger.errors[0].contains(': ' + new TestException().getTypeName() + ': '), 'Log should separate the description, the type and the message');
   }
 
   private static ApexJobTestFixture.JobDescriptionBuilder descriptionBuilder() {
