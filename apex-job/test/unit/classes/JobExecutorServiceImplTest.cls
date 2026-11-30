@@ -26,7 +26,7 @@ private class JobExecutorServiceImplTest {
 
   private class DummyQueueable implements Queueable {
     public void execute(QueueableContext context) {
-      System.Debug('Just a Statement');
+      Assert.isNotNull(context, 'A queueable runs with a context');
     }
   }
 
@@ -212,5 +212,56 @@ private class JobExecutorServiceImplTest {
     final Boolean result = sut.isAlive(null);
     // Assert
     Assert.isFalse(result, 'A completed executor should not count as alive');
+  }
+
+  private class IsProcessingObserver implements ProcessingExecutorProbe.Observer {
+    public Object observe() {
+      final JobExecutorServiceImpl sut = new JobExecutorServiceImpl();
+      return sut.isProcessing(null);
+    }
+  }
+
+  private class IsRunningObserver implements ProcessingExecutorProbe.Observer {
+    public Object observe() {
+      final JobExecutorServiceImpl sut = new JobExecutorServiceImpl();
+      return sut.isRunning(null);
+    }
+  }
+
+  private class IsAliveObserver implements ProcessingExecutorProbe.Observer {
+    public Object observe() {
+      final JobExecutorServiceImpl sut = new JobExecutorServiceImpl();
+      return sut.isAlive(null);
+    }
+  }
+
+  @IsTest
+  static void givenRunningExecutor_whenIsProcessingFromInsideIt_thenTrue() {
+    // Arrange
+    final ProcessingExecutorProbe.Observer observer = new IsProcessingObserver();
+    // Act
+    final Object result = ProcessingExecutorProbe.observeWhileProcessing(observer);
+    // Assert
+    Assert.areEqual(true, result, 'The running executor should count as processing');
+  }
+
+  @IsTest
+  static void givenRunningExecutorWithoutLease_whenIsRunningFromInsideIt_thenTrue() {
+    // Arrange
+    final ProcessingExecutorProbe.Observer observer = new IsRunningObserver();
+    // Act
+    final Object result = ProcessingExecutorProbe.observeWhileProcessing(observer);
+    // Assert
+    Assert.areEqual(true, result, 'The running executor should count as running without any lease');
+  }
+
+  @IsTest
+  static void givenRunningExecutor_whenIsAliveFromInsideIt_thenTrue() {
+    // Arrange
+    final ProcessingExecutorProbe.Observer observer = new IsAliveObserver();
+    // Act
+    final Object result = ProcessingExecutorProbe.observeWhileProcessing(observer);
+    // Assert
+    Assert.areEqual(true, result, 'The running executor should count as alive');
   }
 }
