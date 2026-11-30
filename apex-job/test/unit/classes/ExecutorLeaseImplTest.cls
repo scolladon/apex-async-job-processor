@@ -3,6 +3,10 @@ private class ExecutorLeaseImplTest {
   private static final Integer FRESH_AGE_IN_SECONDS = -30;
   private static final Integer STALE_AGE_IN_SECONDS = -90;
   private static final Integer CUSTOM_ENQUEUE_DELAY = 7;
+  private static final Integer GRACE_AGE_IN_MINUTES = -ApexJobConstant.EXECUTOR_LEASE_GRACE_MINUTES;
+  private static final String HOLD_FAILED_PREFIX = 'AsyncJob: executor lease hold failed for job ';
+  private static final String RELEASE_FAILED_PREFIX = 'AsyncJob: executor lease release failed for job ';
+  private static final String NOT_AN_ID = 'not-an-id';
 
   @IsTest
   static void givenLeaseWithinGrace_whenIsHeldByOtherThan_thenTrue() {
@@ -58,7 +62,21 @@ private class ExecutorLeaseImplTest {
     final Boolean result = sut.isHeldByOtherThan(jobId());
 
     // Assert
-    Assert.isFalse(result, 'No lease means nobody holds it');
+    Assert.areEqual(false, result, 'No lease means nobody holds it');
+  }
+
+  @IsTest
+  static void givenLeaseExactlyGraceOld_whenIsHeldByOtherThan_thenFalse() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.getConfigSpy.returns(leaseConfig(jobId(), System.now().addMinutes(GRACE_AGE_IN_MINUTES)));
+    final ExecutorLease sut = new ExecutorLeaseImpl(mocks.factoryStub);
+
+    // Act
+    final Boolean result = sut.isHeldByOtherThan(jobId());
+
+    // Assert
+    Assert.areEqual(false, result, 'A lease as old as the grace should be ignored');
   }
 
   @IsTest
@@ -118,6 +136,22 @@ private class ExecutorLeaseImplTest {
 
     // Assert
     Assert.areEqual(0, [SELECT COUNT() FROM ApexJobConfig__c WITH SYSTEM_MODE], 'No config row should be created');
+  }
+
+  @IsTest
+  static void givenOrgDefaultsWithoutId_whenHoldFor_thenNeitherChecksDmlRoomNorLogs() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.getConfigSpy.returns(new ApexJobConfig__c());
+    mocks.hasDmlRoomSpy.returns(true);
+    final ExecutorLease sut = new ExecutorLeaseImpl(mocks.factoryStub);
+
+    // Act
+    sut.holdFor(jobId());
+
+    // Assert
+    Expect.that(mocks.hasDmlRoomSpy).hasNotBeenCalled();
+    Expect.that(mocks.errorSpy).hasNotBeenCalled();
   }
 
   @IsTest
@@ -208,6 +242,48 @@ private class ExecutorLeaseImplTest {
   }
 
   @IsTest
+  static void givenNoLeaseAndNullJob_whenReleaseFor_thenNothingChecked() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.getConfigSpy.returns(new ApexJobConfig__c());
+    final ExecutorLease sut = new ExecutorLeaseImpl(mocks.factoryStub);
+
+    // Act
+    sut.releaseFor(null);
+
+    // Assert
+    Expect.that(mocks.hasDmlRoomSpy).hasNotBeenCalled();
+  }
+
+  @IsTest
+  static void givenNoLease_whenReleaseForJob_thenNothingChecked() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.getConfigSpy.returns(new ApexJobConfig__c());
+    final ExecutorLease sut = new ExecutorLeaseImpl(mocks.factoryStub);
+
+    // Act
+    sut.releaseFor(jobId());
+
+    // Assert
+    Expect.that(mocks.hasDmlRoomSpy).hasNotBeenCalled();
+  }
+
+  @IsTest
+  static void givenMalformedLeaseAndNullJob_whenReleaseFor_thenReturnsWithoutParsing() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.getConfigSpy.returns(new ApexJobConfig__c(ExecutorLeaseJobId__c = NOT_AN_ID));
+    final ExecutorLease sut = new ExecutorLeaseImpl(mocks.factoryStub);
+
+    // Act
+    sut.releaseFor(null);
+
+    // Assert
+    Expect.that(mocks.hasDmlRoomSpy).hasNotBeenCalled();
+  }
+
+  @IsTest
   static void givenReleaseWriteThrows_whenReleaseFor_thenLogsErrorAndReturns() {
     // Arrange
     final Id parent = jobId();
@@ -222,7 +298,7 @@ private class ExecutorLeaseImplTest {
     // Assert
     Expect.that(mocks.errorSpy).hasBeenCalledTimes(1);
     final String logged = (String) mocks.errorSpy.getArguments(0).get(0);
-    Assert.isTrue(logged.contains(parent) && logged.contains('DmlException'), 'The release failure line should name the parent job and the exception');
+    Assert.isTrue(logged.startsWith(RELEASE_FAILED_PREFIX + parent + ': ' + new DmlException().getTypeName() + ': '), logged);
   }
 
   @IsTest
@@ -240,7 +316,7 @@ private class ExecutorLeaseImplTest {
     // Assert
     Expect.that(mocks.errorSpy).hasBeenCalledTimes(1);
     final String logged = (String) mocks.errorSpy.getArguments(0).get(0);
-    Assert.isTrue(logged.contains(holder) && logged.contains('DmlException'), 'The hold failure line should name the job and the exception');
+    Assert.isTrue(logged.startsWith(HOLD_FAILED_PREFIX + holder + ': ' + new DmlException().getTypeName() + ': '), logged);
   }
 
   private static Id jobId() {
