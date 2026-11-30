@@ -2,6 +2,7 @@
 private class JobExecutorQueueableSpawnerTest {
   private static final Integer NO_DELAY_IN_MINUTES = 0;
   private static final Integer IDLE_DELAY_IN_MINUTES = 3;
+  private static final String HELD_SIGNATURE_LOG = 'AsyncJob: an executor with the same signature is already queued, or an aborted one holds it until its delay ends; enqueue skipped';
 
   @IsTest
   static void givenJobExecutorQueueableSpawner_whenAlreadyQueued_thenJobNotEnqueued() {
@@ -392,11 +393,128 @@ private class JobExecutorQueueableSpawnerTest {
     Expect.that(mocks.isProcessingSpy).hasNotBeenCalled();
   }
 
-  private static void enqueueExecutorWithSignatureDelay(final Integer delayInMinutes) {
+  @IsTest
+  static void givenAbortedExecutorHoldsIdleDelaySignature_whenEnqueue_thenEnqueuesExecutor() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.isSystemEnabledSpy.returns(true);
+    mocks.getEnqueueDelayInMinutesSpy.returns(IDLE_DELAY_IN_MINUTES);
+    final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
+
+    // Act
+    Test.startTest();
+    System.abortJob(enqueueExecutorWithSignatureDelay(IDLE_DELAY_IN_MINUTES));
+    final Id result = sut.enqueue();
+    Test.stopTest();
+
+    // Assert
+    Assert.isNotNull(result, 'the Watcher must enqueue even though an aborted executor still holds the idle signature');
+  }
+
+  @IsTest
+  static void givenWatcherEnqueued_whenSameDelaySignatureUsed_thenNotRejected() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.isSystemEnabledSpy.returns(true);
+    mocks.getEnqueueDelayInMinutesSpy.returns(IDLE_DELAY_IN_MINUTES);
+    final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
+
+    // Act
+    Test.startTest();
+    final Id watcherJobId = sut.enqueue();
+    final Id signedJobId = enqueueExecutorWithSignatureDelay(IDLE_DELAY_IN_MINUTES);
+    Test.stopTest();
+
+    // Assert
+    Assert.isNotNull(watcherJobId, 'the Watcher enqueues');
+    Assert.isNotNull(signedJobId, 'the Watcher executor carries no signature, so the same signature is free');
+  }
+
+  @IsTest
+  static void givenExecutorAlive_whenEnqueue_thenReturnsNullWithoutEnqueuing() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.isSystemEnabledSpy.returns(true);
+    mocks.getEnqueueDelayInMinutesSpy.returns(IDLE_DELAY_IN_MINUTES);
+    mocks.isAliveSpy.returns(true);
+    final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
+
+    // Act
+    Test.startTest();
+    final Id result = sut.enqueue();
+    final Integer enqueuedJobs = Limits.getQueueableJobs();
+    Test.stopTest();
+
+    // Assert
+    Assert.isNull(result, 'an alive executor must keep the Watcher from enqueuing');
+    Assert.areEqual(0, enqueuedJobs, 'the Watcher must not even attempt an enqueue');
+  }
+
+  @IsTest
+  static void givenFreshLease_whenEnqueue_thenReturnsNullWithoutAliveCheck() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.isSystemEnabledSpy.returns(true);
+    mocks.getEnqueueDelayInMinutesSpy.returns(IDLE_DELAY_IN_MINUTES);
+    mocks.isHeldByOtherThanSpy.returns(true);
+    final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
+
+    // Act
+    Test.startTest();
+    final Id result = sut.enqueue();
+    Test.stopTest();
+
+    // Assert
+    Assert.isNull(result, 'a fresh lease must keep the Watcher from enqueuing');
+    Expect.that(mocks.isAliveSpy).hasNotBeenCalled();
+  }
+
+  @IsTest
+  static void givenNothingAlive_whenEnqueue_thenChecksAliveExcludingNoExecutor() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.isSystemEnabledSpy.returns(true);
+    mocks.getEnqueueDelayInMinutesSpy.returns(IDLE_DELAY_IN_MINUTES);
+    mocks.isHeldByOtherThanSpy.returns(false);
+    mocks.isAliveSpy.returns(false);
+    final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
+    final Id noExcludedExecutor = null;
+
+    // Act
+    Test.startTest();
+    final Id result = sut.enqueue();
+    Test.stopTest();
+
+    // Assert
+    Assert.isNotNull(result, 'with nothing alive the Watcher enqueues');
+    Expect.that(mocks.isAliveSpy).hasBeenCalledWith(noExcludedExecutor);
+    Expect.that(mocks.isRunningSpy).hasNotBeenCalled();
+  }
+
+  @IsTest
+  static void givenDuplicateSignature_whenEnqueue_thenLogsHeldSignatureInsteadOfEngineKilled() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.isSystemEnabledSpy.returns(true);
+    mocks.isRunningSpy.returns(false);
+    final JobExecutorQueueableSpawner sut = new JobExecutorQueueableSpawner(mocks.factoryStub);
+    final Integer delayInMinutes = 5;
+
+    // Act
+    Test.startTest();
+    enqueueExecutorWithSignatureDelay(delayInMinutes);
+    sut.enqueue(delayInMinutes);
+    Test.stopTest();
+
+    // Assert
+    Expect.that(mocks.debugSpy).hasBeenCalledWith(HELD_SIGNATURE_LOG);
+  }
+
+  private static Id enqueueExecutorWithSignatureDelay(final Integer delayInMinutes) {
     final AsyncOptions options = new AsyncOptions();
     options.MinimumQueueableDelayInMinutes = delayInMinutes;
     options.DuplicateSignature = QueueableDuplicateSignature.Builder().addInteger(delayInMinutes).addString(AsyncApexJobExecutor.class.getName()).build();
-    System.enqueueJob(new AsyncApexJobExecutor(), options);
+    return System.enqueueJob(new AsyncApexJobExecutor(), options);
   }
 
   private static void enqueueNoOpJobs(final Integer remaining) {
