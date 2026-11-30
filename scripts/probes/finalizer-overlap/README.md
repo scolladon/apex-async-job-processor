@@ -17,7 +17,7 @@ Run it 3 times for each state.
 
 ## Prerequisites
 
-- A throwaway scratch org with the package deployed (`run.sh` assigns the `AdminAsyncJob` permission set; for `abort-signature.sh`, assign it first)
+- A throwaway scratch org with the package deployed (both probes assign the `AdminAsyncJob` permission set themselves)
 - `sf` and `node` on the path
 
 ## Run
@@ -52,29 +52,45 @@ Delete the scratch org when done.
 
 ## Abort signature probe
 
-Checks whether the duplicate signature of an executor survives the abort of the job that carried it. The Watcher enqueue failed with `DuplicateMessageException` after a delayed executor was aborted. An Apex test cannot express this: in a test, enqueue and abort are synchronous and the signature is checked inside one transaction.
-
-This probe proves or refutes the hunch only. No fix follows without its own design.
+Red/green proof that the Watcher and the idle continuation restart the engine after an external abort of the idle-delay executor. A signed executor that is aborted keeps its duplicate signature for the idle delay `d`, so a second signed enqueue is refused and nothing restarts the engine. An Apex test cannot express this: in a test, enqueue and abort are synchronous and the signature is checked inside one transaction.
 
 ### Run
 
-Throwaway scratch org only, with the package deployed, the engine enabled and no executor queued.
+Throwaway scratch org only, with the package deployed.
 
 ```
 scripts/probes/finalizer-overlap/abort-signature.sh <org>
 ```
 
-Every step is one anonymous-Apex transaction. The probe enqueues directly with the Watcher's signature (delay 5, `AsyncApexJobExecutor`), built as the spawner's `submit` does, because `submit` catches `DuplicateMessageException` and would hide it.
+Prerequisites, checked in every scenario (otherwise it is `INCONCLUSIVE`): no Watcher scheduled, no executor alive and the lease free (the probe waits up to `PRECONDITION_WAIT_SECONDS` for the last two), no runnable request, and an idle delay `d` of at least 1 minute.
 
-1. Enqueue with the Watcher's signature.
-2. Next transaction: abort the job, then query `AsyncApexJob.Status` (expected `Aborted`).
-3. New transaction: enqueue with the same signature and record whether it throws `DuplicateMessageException`. If it throws, retry every 30 s for 10 min and record the first success.
-4. Control: an enqueue with another delay (4, then 3, then 2 on later runs, so no control reuses an earlier aborted signature) must succeed at once.
-5. Abort every job the probe created, then repeat, 3 runs in total.
+The probe assigns `AdminAsyncJob` when the running user lacks it, enables the engine (inserting the org-default `ApexJobConfig__c` row when absent), and on exit restores the switch (deleting the inserted row), aborts the executors it started and removes its temporary files.
 
-### Outcome rule
+### Stand-in
 
-- `PROVEN`: step 3 threw in at least 2 of 3 runs and the control succeeded in every run. The signature outlives the abort, and a fix gets its own design.
-- `NOT PROVEN`: anything else.
+No path of the fix queues a signed idle-delay executor, so the probe builds the one main's idle continuation queued: `MinimumQueueableDelayInMinutes = d` and a `DuplicateSignature` of `d` plus `AsyncApexJobExecutor`.
 
-The script exits 0 either way (it is a measurement), and non-zero only on a script error. Knobs: `RUNS`, `RETRY_EVERY_SECONDS`, `RETRY_FOR_SECONDS`.
+### Steps
+
+Each run has two scenarios, A (Watcher) then B (idle continuation). Every step is its own anonymous-Apex transaction, and verdicts are read in a transaction after the subject committed.
+
+1. Preconditions (above).
+2. Enqueue the stand-in, then abort it (expected `Aborted`).
+3. Hold check: a signed enqueue inside a savepoint must be refused (`HELD`), then it is rolled back. A timing guard skips the scenario when the hold is about to end.
+4. Subject. A: `new ApexJobWatcher().execute(null)`; verdict: an executor is alive (GREEN) or not (RED). B: `new JobExecutorQueueableSpawner().enqueue(0)` runs with no work, and its Finalizer takes the idle path; once it is `Completed` (up to `FINALIZER_WAIT_SECONDS`), the verdict is whether an executor is alive within `FINALIZER_WAIT_SECONDS`.
+5. Abort the live executors, then wait until the stand-in's hold has ended (`d` minutes plus 15 s after its enqueue).
+
+Each scenario holds the idle-delay signature for `d` minutes, so a run lasts about `2 * (d * 60 + 15)` s plus the steps (about 3 min with a 1 minute delay).
+
+### Result
+
+One line per scenario: `RUN <n> <A|B> GREEN|RED|INCONCLUSIVE <reason>`.
+
+| Exit | Meaning |
+|---|---|
+| 0 | every scenario of every run is GREEN |
+| 1 | at least one scenario is RED |
+| 3 | no RED, at least one INCONCLUSIVE |
+| 2 | usage, a refused org (not a scratch org), a failed permission assignment or any other script error (a CLI call failing, a value read back from the org that is not the expected shape) |
+
+Expected: exit 1 on main (f61feea) and exit 0 on the fix, 3 runs each. Knobs: `RUNS`, `PRECONDITION_WAIT_SECONDS`, `FINALIZER_WAIT_SECONDS`.

@@ -47,6 +47,7 @@ public class ApexJobTestMock {
   public MethodSpy adjustFromKillSpy { get; private set; }
   public MethodSpy isRunningSpy { get; private set; }
   public MethodSpy isProcessingSpy { get; private set; }
+  public MethodSpy isAliveSpy { get; private set; }
   public MethodSpy enqueueContinuationSpy { get; private set; }
   public MethodSpy enqueueIdleContinuationSpy { get; private set; }
   public MethodSpy getExecutorLeaseSpy { get; private set; }
@@ -135,6 +136,7 @@ public class ApexJobTestMock {
     final Mock executorServiceMock = Mock.forType(JobExecutorService.class);
     this.isRunningSpy = executorServiceMock.spyOn('isRunning');
     this.isProcessingSpy = executorServiceMock.spyOn('isProcessing');
+    this.isAliveSpy = executorServiceMock.spyOn('isAlive');
     this.executorServiceStub = (JobExecutorService) executorServiceMock.stub;
     return this.executorServiceStub;
   }

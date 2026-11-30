@@ -87,7 +87,7 @@ ASYNC PROCESSOR — one executor treats them all
 | Wall | How fast you hit it | What Async Processor does |
 |---|---|---|
 | **250k execs / 24 h** | One bulk job, one Queueable per record | Runs **many requests per execution** via learned chunking; **idle back-off** + a 5-min watchdog instead of busy-spin keep the execution count near-flat — [`AsyncApexJobExecutor`][f1], [`ApexJobConfigServiceImpl`][f5] |
-| **Finite per-org threads** | A swarm of chained Queueables | **Exactly one executor at a time** — `DuplicateSignature` on enqueue + a running-executor guard — so you never hold more than one scarce slot — [`JobExecutorQueueableSpawner`][f2], [`JobExecutorServiceImpl`][f3] |
+| **Finite per-org threads** | A swarm of chained Queueables | **Exactly one executor at a time** — a duplicate signature on delay-0 enqueues, an alive check on the Watcher and the idle continuation, and the running-executor guard — so you never hold more than one scarce slot — [`JobExecutorQueueableSpawner`][f2], [`JobExecutorServiceImpl`][f3] |
 | **Flex / queue depth 100** | A burst of enqueues | The backlog lives in **your `JobRequest__c` table**, drained in priority order by one queueable — the platform queue never sees the burst — [`JobSelectorImpl`][f4] |
 | **Flow control / fair usage** | Flooding any message type | One entry in the queue at a time never trips the "first several thousand entries" re-enqueuing check — **the async lane stays clear for your integrations** |
 
@@ -313,6 +313,8 @@ Monitoring is possible at all because the backlog lives in _your_ data, not the 
   - Resume engine → sets only `ApexJobConfig__c.Enabled__c = true`.
   - The other org-default fields, the engine-managed executor lease included, are left as stored.
   - Restart executor → enqueues a new `AsyncApexJobExecutor` now.
+  - Stop → pauses the engine (same write as Pause), then aborts the queued executors; an executor that is processing finishes its current run and does not re-enqueue. Resume then Restart starts it again. The toast shows how many were aborted and how many are still finishing.
+  - An executor aborted from Setup → Apex Jobs is recovered by the Watcher within 5 minutes; Stop is the supported way to stop the engine.
   - Guard rails: live counts from `AsyncApexJob` for executors and the scheduled watcher.
   - Engine status: one `getEngineStatus()` call (enabled flag, executor count, watcher scheduled).
 

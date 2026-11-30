@@ -9,6 +9,7 @@
         </div>
         <div class="slds-col slds-large-size_1-of-3 slds-size_1-of-1">
           <lightning-button variant="brand" label="Restart" onclick={handleRestart} class="slds-m-right_small" disabled={loading}></lightning-button>
+          <lightning-button variant="destructive" label="Stop" data-id="stop" onclick={handleStop} disabled={loading}></lightning-button>
         </div>
       </template>
       <template lwc:else>
