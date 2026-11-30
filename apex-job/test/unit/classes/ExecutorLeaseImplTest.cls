@@ -184,12 +184,36 @@ private class ExecutorLeaseImplTest {
     Assert.areEqual(String.valueOf(holder), ApexJobConfig__c.getOrgDefaults().ExecutorLeaseJobId__c, 'A null parent should free nothing');
   }
 
+  // Spec: a subscriber trigger fired by the write-back can spend the Finalizer's DML budget. A release DML past
+  // the limit throws an uncatchable LimitException that rolls the whole Finalizer back: no result recorded, no
+  // re-enqueue, and the same requests re-run at attempt 0 forever (scripts/probes/finalizer-budget). Skipping the
+  // release keeps the results; the lease then expires after its grace and the chain resumes.
+  @IsTest
+  static void givenNoDmlRoom_whenReleaseFor_thenKeepsLeaseAndLogsError() {
+    // Arrange
+    final Id parent = jobId();
+    insert as system new ApexJobConfig__c(Enabled__c = true, ExecutorLeaseJobId__c = parent, ExecutorLeaseSince__c = System.now());
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    mocks.getConfigSpy.returns(ApexJobConfig__c.getOrgDefaults());
+    mocks.hasDmlRoomSpy.returns(false);
+    final ExecutorLease sut = new ExecutorLeaseImpl(mocks.factoryStub);
+
+    // Act
+    sut.releaseFor(parent);
+
+    // Assert
+    Expect.that(mocks.errorSpy).hasBeenCalledTimes(1);
+    Assert.isTrue(((String) mocks.errorSpy.getArguments(0).get(0)).contains(parent), 'The skip line should name the parent job');
+    Assert.areEqual(String.valueOf(parent), ApexJobConfig__c.getOrgDefaults().ExecutorLeaseJobId__c, 'The lease should be left to expire');
+  }
+
   @IsTest
   static void givenReleaseWriteThrows_whenReleaseFor_thenLogsErrorAndReturns() {
     // Arrange
     final Id parent = jobId();
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.getConfigSpy.returns(new ApexJobConfig__c(Id = TestDataFactory.generateUniqueFakeId(ApexJobConfig__c.SObjectType), ExecutorLeaseJobId__c = parent, ExecutorLeaseSince__c = System.now()));
+    mocks.hasDmlRoomSpy.returns(true);
     final ExecutorLease sut = new ExecutorLeaseImpl(mocks.factoryStub);
 
     // Act

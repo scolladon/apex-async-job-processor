@@ -27,8 +27,7 @@ public without sharing class ExecutorLeaseImpl implements ExecutorLease {
     if (config?.Id == null) {
       return; // no org default: the engine cannot be enabled without it
     }
-    if (!this.factory.getLimitService().hasDmlRoom()) {
-      this.factory.getLogger().error(LEASE_SKIPPED_LOG_PREFIX + queueableJobId);
+    if (this.skipsWithoutDmlRoom(queueableJobId)) {
       return;
     }
     try {
@@ -44,11 +43,23 @@ public without sharing class ExecutorLeaseImpl implements ExecutorLease {
     if (!this.names(config, parentJobId)) {
       return; // a yielding executor never frees another job's lease
     }
+    // a DML past the limit is uncatchable and would roll back the whole Finalizer: the lease expires instead
+    if (this.skipsWithoutDmlRoom(parentJobId)) {
+      return;
+    }
     try {
       update as system new ApexJobConfig__c(Id = config.Id, ExecutorLeaseJobId__c = null, ExecutorLeaseSince__c = null);
     } catch (Exception e) {
       this.factory.getLogger().error(LEASE_RELEASE_FAILED_LOG_PREFIX + parentJobId + ': ' + e.getTypeName() + ': ' + e.getMessage());
     }
+  }
+
+  private Boolean skipsWithoutDmlRoom(final Id jobId) {
+    if (this.factory.getLimitService().hasDmlRoom()) {
+      return false;
+    }
+    this.factory.getLogger().error(LEASE_SKIPPED_LOG_PREFIX + jobId);
+    return true;
   }
 
   private Boolean isFresh(final Datetime since) {
