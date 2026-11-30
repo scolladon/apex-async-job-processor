@@ -5,11 +5,13 @@ import getEngineStatus from "@salesforce/apex/JobMonitorController.getEngineStat
 import pauseEngine from "@salesforce/apex/JobMonitorController.pauseEngine";
 import resumeEngine from "@salesforce/apex/JobMonitorController.resumeEngine";
 import restartEngine from "@salesforce/apex/JobMonitorController.restartEngine";
+import stopEngine from "@salesforce/apex/JobMonitorController.stopEngine";
 
 jest.mock("@salesforce/apex/JobMonitorController.getEngineStatus", () => ({ default: jest.fn() }), { virtual: true });
 jest.mock("@salesforce/apex/JobMonitorController.pauseEngine", () => ({ default: jest.fn() }), { virtual: true });
 jest.mock("@salesforce/apex/JobMonitorController.resumeEngine", () => ({ default: jest.fn() }), { virtual: true });
 jest.mock("@salesforce/apex/JobMonitorController.restartEngine", () => ({ default: jest.fn() }), { virtual: true });
+jest.mock("@salesforce/apex/JobMonitorController.stopEngine", () => ({ default: jest.fn() }), { virtual: true });
 jest.mock("@salesforce/customPermission/Manage_Async_Job_Engine", () => ({ default: true }), { virtual: true });
 
 const POLL_INTERVAL_MS = 5000;
@@ -225,6 +227,54 @@ describe("c-engine-controls", () => {
 
     // Assert
     expect(toasts).toEqual([{ title: "Restart failed", message: "Unexpected error", variant: "error" }]);
+  });
+
+  it("givenStopClicked_whenApexResolves_thenEngineShownDisabledAndStopToastCarriesCounts", async () => {
+    // Arrange
+    stopEngine.mockResolvedValue({ abortedCount: 2, runningCount: 1 });
+    const sut = mount();
+    const toasts = captureToasts(sut);
+    await jest.advanceTimersByTimeAsync(0);
+
+    // Act
+    sut.shadowRoot.querySelector('lightning-button[data-id="stop"]').click();
+    await jest.advanceTimersByTimeAsync(0);
+
+    // Assert
+    expect(stopEngine).toHaveBeenCalledTimes(1);
+    expect(toasts).toEqual([{ title: "Engine stopped", message: "Engine is now disabled. 2 queued executor(s) aborted, 1 finishing its current run.", variant: "success" }]);
+    expect(sut.shadowRoot.querySelector("lightning-input").checked).toBe(false);
+  });
+
+  it("givenStopRejected_whenClicked_thenErrorToastCarriesApexMessage", async () => {
+    // Arrange
+    stopEngine.mockRejectedValue({ body: { message: "Missing permission" } });
+    const sut = mount();
+    const toasts = captureToasts(sut);
+    await jest.advanceTimersByTimeAsync(0);
+
+    // Act
+    sut.shadowRoot.querySelector('lightning-button[data-id="stop"]').click();
+    await jest.advanceTimersByTimeAsync(0);
+
+    // Assert
+    expect(toasts).toEqual([{ title: "Stop failed", message: "Missing permission", variant: "error" }]);
+  });
+
+  it("givenStopInFlight_whenRendered_thenStopAndRestartDisabled", async () => {
+    // Arrange
+    stopEngine.mockReturnValue(new Promise(() => {}));
+    const sut = mount();
+    await jest.advanceTimersByTimeAsync(0);
+
+    // Act
+    sut.shadowRoot.querySelector('lightning-button[data-id="stop"]').click();
+    await jest.advanceTimersByTimeAsync(0);
+
+    // Assert
+    const buttons = Array.from(sut.shadowRoot.querySelectorAll("lightning-button"));
+    expect(buttons.length).toBeGreaterThan(1);
+    expect(buttons.every((b) => b.disabled)).toBe(true);
   });
 
   it("givenHostHidden_whenIntervalElapses_thenNoApexCall", async () => {

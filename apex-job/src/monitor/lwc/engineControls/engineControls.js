@@ -6,6 +6,7 @@ import getEngineStatus from "@salesforce/apex/JobMonitorController.getEngineStat
 import pauseEngine from "@salesforce/apex/JobMonitorController.pauseEngine";
 import restartEngine from "@salesforce/apex/JobMonitorController.restartEngine";
 import resumeEngine from "@salesforce/apex/JobMonitorController.resumeEngine";
+import stopEngine from "@salesforce/apex/JobMonitorController.stopEngine";
 
 const POLL_INTERVAL_MS = 5000;
 
@@ -103,6 +104,20 @@ export default class EngineControls extends LightningElement {
       this.toast("Restart requested", "Executor enqueued if not already running.", "success");
     } catch (e) {
       this.toast("Restart failed", this.err(e), "error");
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async handleStop() {
+    if (!this.canManage) return;
+    this.loading = true;
+    try {
+      const result = await stopEngine();
+      this.enabled = false;
+      this.toast("Engine stopped", `Engine is now disabled. ${result.abortedCount} queued executor(s) aborted, ${result.runningCount} finishing its current run.`, "success");
+    } catch (e) {
+      this.toast("Stop failed", this.err(e), "error");
     } finally {
       this.loading = false;
     }
