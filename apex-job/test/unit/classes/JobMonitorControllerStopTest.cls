@@ -170,16 +170,38 @@ private class JobMonitorControllerStopTest {
   }
 
   @IsTest
-  static void givenWaitingStatuses_whenIsFinishingItsRun_thenFalse() {
+  static void givenQueuedStatus_whenIsFinishingItsRun_thenFalse() {
     // Arrange
     final JobMonitorController.ExecutorAborter sut = new JobMonitorController.ExecutorAborter();
 
     // Act
-    final Boolean queued = sut.isFinishingItsRun('Queued');
-    final Boolean preparing = sut.isFinishingItsRun('Preparing');
-    final Boolean holding = sut.isFinishingItsRun('Holding');
+    final Boolean result = sut.isFinishingItsRun('Queued');
 
     // Assert
-    Assert.isFalse(queued || preparing || holding, 'a waiting executor is aborted, never counted as running');
+    Assert.isFalse(result, 'a Queued executor is waiting: Stop aborts it and never counts it as running');
+  }
+
+  @IsTest
+  static void givenPreparingStatus_whenIsFinishingItsRun_thenFalse() {
+    // Arrange
+    final JobMonitorController.ExecutorAborter sut = new JobMonitorController.ExecutorAborter();
+
+    // Act
+    final Boolean result = sut.isFinishingItsRun('Preparing');
+
+    // Assert
+    Assert.isFalse(result, 'a Preparing executor is waiting: Stop aborts it and never counts it as running');
+  }
+
+  @IsTest
+  static void givenHoldingStatus_whenIsFinishingItsRun_thenFalse() {
+    // Arrange
+    final JobMonitorController.ExecutorAborter sut = new JobMonitorController.ExecutorAborter();
+
+    // Act
+    final Boolean result = sut.isFinishingItsRun('Holding');
+
+    // Assert
+    Assert.isFalse(result, 'a Holding executor is waiting: Stop aborts it and never counts it as running');
   }
 }
