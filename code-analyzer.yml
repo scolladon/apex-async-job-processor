@@ -66,10 +66,7 @@ rules:
         - ExcludedRule 
     QueueableWithoutFinalizer:
       tags:
-        - ExcludedRule
-    AvoidFutureAnnotation:
-      tags:
-        - ExcludedRule
+        - ExcludedRule 
 
   # ======================================================================
   # CPD ENGINE RULE OVERRIDES

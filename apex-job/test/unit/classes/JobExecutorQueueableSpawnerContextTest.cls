@@ -70,6 +70,8 @@ private class JobExecutorQueueableSpawnerContextTest {
     Assert.areEqual(NO_EXECUTOR, result, 'an enqueue from a queueable must not enqueue an executor');
   }
 
+  // A future context can only be entered through an @Future method; it is the one way to pin the System.isFuture() guard.
+  @SuppressWarnings('PMD.AvoidFutureAnnotation')
   @Future
   private static void wakeUpFromFuture() {
     new JobExecutorQueueableSpawner().wakeUp();
