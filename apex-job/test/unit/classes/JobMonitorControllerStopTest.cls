@@ -156,4 +156,30 @@ private class JobMonitorControllerStopTest {
       System.debug(LoggingLevel.FINEST, 'no-op');
     }
   }
+
+  @IsTest
+  static void givenProcessingStatus_whenIsFinishingItsRun_thenTrue() {
+    // Arrange
+    final JobMonitorController.ExecutorAborter sut = new JobMonitorController.ExecutorAborter();
+
+    // Act
+    final Boolean result = sut.isFinishingItsRun('Processing');
+
+    // Assert
+    Assert.isTrue(result, 'a Processing executor is left to finish and counted as running');
+  }
+
+  @IsTest
+  static void givenWaitingStatuses_whenIsFinishingItsRun_thenFalse() {
+    // Arrange
+    final JobMonitorController.ExecutorAborter sut = new JobMonitorController.ExecutorAborter();
+
+    // Act
+    final Boolean queued = sut.isFinishingItsRun('Queued');
+    final Boolean preparing = sut.isFinishingItsRun('Preparing');
+    final Boolean holding = sut.isFinishingItsRun('Holding');
+
+    // Assert
+    Assert.isFalse(queued || preparing || holding, 'a waiting executor is aborted, never counted as running');
+  }
 }

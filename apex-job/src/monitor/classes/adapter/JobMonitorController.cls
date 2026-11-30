@@ -1,6 +1,7 @@
 public with sharing class JobMonitorController {
-  private static final List<String> ALIVE_QUEUEABLE_STATUS = new List<String>{ 'Processing', 'Queued', 'Preparing', 'Holding' };
+  private static final String PROCESSING_QUEUEABLE_STATUS = 'Processing';
   private static final List<String> WAITING_QUEUEABLE_STATUS = new List<String>{ 'Queued', 'Preparing', 'Holding' };
+  private static final List<String> ALIVE_QUEUEABLE_STATUS = aliveStatuses();
   private static final String QUEUEABLE_JOB_TYPE = 'Queueable';
   private static final String SCHEDULED_JOB_TYPE = 'ScheduledApex';
   private static final String JOB_NAME = AsyncApexJobExecutor.class.getName();
@@ -156,6 +157,12 @@ public with sharing class JobMonitorController {
     return new ExecutorAborter().abortWaitingExecutors();
   }
 
+  private static List<String> aliveStatuses() {
+    final List<String> statuses = new List<String>(WAITING_QUEUEABLE_STATUS);
+    statuses.add(PROCESSING_QUEUEABLE_STATUS);
+    return statuses;
+  }
+
   private static void assertPerm() {
     if (!FeatureManagement.checkPermission(CUSTOM_PERMISSION)) {
       throw new AuthorizationException('Missing permission: ' + CUSTOM_PERMISSION);
@@ -163,6 +170,7 @@ public with sharing class JobMonitorController {
   }
 
   // System.abortJob needs Modify All Data unless it runs without sharing
+  @TestVisible
   private without sharing class ExecutorAborter {
     public EngineStopResult abortWaitingExecutors() {
       final EngineStopResult result = new EngineStopResult();
@@ -172,7 +180,7 @@ public with sharing class JobMonitorController {
         WHERE Status IN :ALIVE_QUEUEABLE_STATUS AND JobType = :QUEUEABLE_JOB_TYPE AND ApexClass.Name = :JOB_NAME
         WITH SYSTEM_MODE
       ]) {
-        if (this.isFinishingItsRun(executor)) {
+        if (this.isFinishingItsRun(executor.Status)) {
           result.runningCount++; // an abort would not stop a Processing executor
           continue;
         }
@@ -182,8 +190,9 @@ public with sharing class JobMonitorController {
       return result;
     }
 
-    private Boolean isFinishingItsRun(final AsyncApexJob executor) {
-      return !WAITING_QUEUEABLE_STATUS.contains(executor.Status);
+    @TestVisible
+    private Boolean isFinishingItsRun(final String status) {
+      return status == PROCESSING_QUEUEABLE_STATUS;
     }
   }
 
