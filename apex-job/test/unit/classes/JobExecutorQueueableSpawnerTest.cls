@@ -67,6 +67,7 @@ private class JobExecutorQueueableSpawnerTest {
 
     // Assert
     Assert.areEqual(1, logger.countOf(ApexJobCallOrderLogger.ERROR_CALL), 'The enqueue failure must be logged');
+    Assert.areEqual(2, logger.countOf(ApexJobCallOrderLogger.DEBUG_CALL), 'The held signature and its stack trace must be logged');
     Assert.areEqual(0, logger.countOf(ApexJobCallOrderLogger.FLUSH_CALL), 'Only the Finalizer flushes the logger');
   }
 
@@ -573,7 +574,7 @@ private class JobExecutorQueueableSpawnerTest {
 
   private class NoOpQueueable implements Queueable {
     public void execute(final QueueableContext context) {
-      System.debug(LoggingLevel.FINEST, 'no-op');
+      Assert.isNotNull(context, 'A queueable runs with a context');
     }
   }
 }
