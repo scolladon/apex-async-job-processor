@@ -21,12 +21,51 @@ scripts/probes/throughput/run.sh --check <org>   # dry-run deploy only
 
 Never edit `run.sh` while it runs: bash reads the script as it executes.
 
+## Protocol
+
+Every point is measured as follows, repetitions outer and points inner, so a drift of the org spreads over every point:
+
+1. Wait up to `EXIT_WAIT_SECONDS` for no live executor and a free lease, then require no Watcher, no live executor, a free lease and no `JobRequest__c` row. Otherwise the point is `INCONCLUSIVE`.
+2. Size the point: `ITEMS`, or the number of items that fills `TARGET_SECONDS` in at least `MIN_HOPS` hops on the cold trajectory, and predict its hop count and poll timeout.
+3. Run `setup.apex`: it recreates the description through the subscriber's builder, so it starts at its cold defaults, and inserts the requests in one bulk DML. It prints the cold values; anything but `-1 0 0.74` makes the point `INCONCLUSIVE`. `T0` is the server time printed last.
+4. Poll the probe requests every `POLL_SECONDS`: none left is done, one not `READY` is `RED` (a succeeded request is deleted by the Finalizer), still some at the predicted timeout is `INCONCLUSIVE`.
+5. Wait up to 30 s for the chain tail: an executor waiting and none busy, among those created since `T0`.
+6. Read the end of the run (the description's last execution time, in whole seconds, so the end is up to 1 s early), the largest chunk, the safety and the streak reached, and the executors created since `T0`. An end not after `T0`, or fewer than 3 executors (2 with `RATE_PER_MINUTE`), is `INCONCLUSIVE`.
+7. Print the `RESULT` line, then clean the point: delete the probe requests, wait until no executor is busy, abort the waiting ones. Print `POINT t=<ms> rep=<n> GREEN|RED|INCONCLUSIVE`.
+
+The run ends with a markdown summary, one row per point.
+
+`RESULT` fields: `t` per-item run time in ms; `items` requests inserted; `hops` busy executors (executors created since `T0`, minus the wake-up and the idle tail); `hops_pred` hops predicted on the cold trajectory; `chunk` mean items per hop, warm-up included; `max_chunk` the largest chunk the engine reached; `safety` and `streak` the CPU safety and the success streak at the end; `run_s` seconds from `T0` to the end; `hop_s` seconds per hop; `overhead_s` seconds per hop beyond the items' own run time; `per_min` items per minute.
+
+Summary columns: `W` items; `hops (pred)` median measured hops and the prediction; `per min` median and min-max over the repetitions; `X_cold(W, t)` the cold prediction; `X steady` the steady-state rate; `max chunk (pred)` and `end safety (pred)` the median reached and the prediction; `h (s)` the median overhead per hop; `per hour`, `per day` the median rate scaled; `executions/day` busy hops per day. The cold prediction and the steady rate need a `t = 0` point in the list, or `H0_SECONDS`.
+
+The 1,000 and 2,000 ms points end before their chunk reaches its steady size: the cold prediction covers it.
+
+Deploy the engine commit named in the summary header before a rerun.
+
+Rate-limited run (one invocation, cold like every point):
+
+```
+RATE_PER_MINUTE=100 BURN_MS_LIST=0 ITEMS=300 H0_SECONDS=<h of the main run's t = 0 row> scripts/probes/throughput/run.sh <org>
+```
+
+## Runtime
+
+About 10 to 13 minutes per repetition with the default list, 30 to 40 minutes for 3. The rate run takes about 7 to 8 minutes.
+
 ## Knobs
 
-| Variable            | Default | Meaning                                                                        |
-| ------------------- | ------- | ------------------------------------------------------------------------------ |
-| `POLL_SECONDS`      | 5       | wait between two reads of a running step (integer, at least 1)                 |
-| `EXIT_WAIT_SECONDS` | 90      | how long the cleanup waits for the busy executors to end (integer, at least 1) |
+| Variable            | Default                     | Meaning                                                                        |
+| ------------------- | --------------------------- | ------------------------------------------------------------------------------ |
+| `POLL_SECONDS`      | 5                           | wait between two reads of a running step (integer, at least 1)                 |
+| `EXIT_WAIT_SECONDS` | 90                          | how long the cleanup waits for the busy executors to end (integer, at least 1) |
+| `BURN_MS_LIST`      | `0 10 50 100 500 1000 2000` | per-item run times to measure, in ms (integers)                                |
+| `REPEATS`           | 3                           | repetitions of the whole list (integer, at least 1)                            |
+| `TARGET_SECONDS`    | 60                          | run time a sized point aims at (integer, at least 1)                           |
+| `MIN_HOPS`          | 3                           | fewest hops a sized point runs (integer, at least 1)                           |
+| `ITEMS`             | unset                       | items per point instead of the sizing (integer, at least 1)                    |
+| `RATE_PER_MINUTE`   | 0                           | `MaxExecutionsPerMinute__c` of the description, 0 for none (integer)           |
+| `H0_SECONDS`        | unset                       | overhead per hop of the `t = 0` row of the main run, for a rate-limited run    |
 
 ## Exit codes
 

@@ -5,7 +5,7 @@ import path from "node:path";
 
 const DEFAULT_SLEEP_SECONDS = 3;
 const MS_PER_SECOND = 1000;
-const KEY_PATTERN = /'THROUGHPUT_PROBE ([A-Z_]+) /g;
+const KEY_PATTERN = /'THROUGHPUT_PROBE ([A-Z0-9_]+) /g;
 const CLASSES_DIR = "force-app/main/default/classes";
 const FAKE_USER_ID = "005000000000001AAA";
 const DEFAULT_VALUES = {
@@ -20,7 +20,17 @@ const DEFAULT_VALUES = {
   BUSY: "0",
   ABORTED: "0",
   DESCRIPTION_DELETED: "0",
-  RESTORED: "true"
+  RESTORED: "true",
+  COLD: "-1 0 0.74",
+  T0: "1764500000000",
+  PROBE_ROWS: "0",
+  NOT_READY: "0",
+  QUEUED: "1",
+  END: "1764500003000",
+  MAX_CHUNK: "9",
+  SAFETY: "0.79",
+  STREAK: "2",
+  EXECUTORS: "4"
 };
 
 const argv = process.argv.slice(2);
@@ -107,13 +117,18 @@ const deployStart = () => {
   exitWhenFailing("deploy");
 };
 
+const logged = (action) => () => {
+  log(line);
+  action();
+};
+
 const handlers = [
   ["apex run", apexRun],
-  ["data query", () => (log(line), dataQuery())],
-  ["org display user", () => (log(line), json({ id: FAKE_USER_ID }))],
-  ["org display", () => (log(line), json({ apiVersion: process.env.STUB_API_VERSION ?? "66.0" }))],
-  ["org assign permset", () => (log(line), exitWhenFailing("permset"))],
-  ["project delete source", () => (log(line), exitWhenFailing("delete"))],
+  ["data query", logged(dataQuery)],
+  ["org display user", logged(() => json({ id: FAKE_USER_ID }))],
+  ["org display", logged(() => json({ apiVersion: process.env.STUB_API_VERSION ?? "66.0" }))],
+  ["org assign permset", logged(() => exitWhenFailing("permset"))],
+  ["project delete source", logged(() => exitWhenFailing("delete"))],
   ["project deploy start", deployStart]
 ];
 

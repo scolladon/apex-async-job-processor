@@ -25,6 +25,9 @@ const probeEnv = (log, env) => ({
   STUB_LOG: log,
   POLL_SECONDS: "1",
   EXIT_WAIT_SECONDS: "1",
+  ITEMS: "10",
+  BURN_MS_LIST: "0",
+  REPEATS: "1",
   ...env
 });
 
@@ -178,6 +181,153 @@ describe("run.sh", () => {
 
       assert.equal(result.status, 2);
       assert.match(result.stderr, /Cannot assign/);
+    });
+  });
+
+  describe("point setup", () => {
+    it("Given the setup transaction fails When a point runs Then run.sh exits 2", () => {
+      const sut = runProbe;
+
+      const result = sut({ args: ["org"], env: { STUB_FAIL_ON: "COLD" } });
+
+      assert.equal(result.status, 2);
+    });
+
+    it("Given a non-numeric T0 When a point runs Then run.sh exits 2", () => {
+      const sut = runProbe;
+
+      const result = sut({ args: ["org"], env: { STUB_T0: "abc" } });
+
+      assert.equal(result.status, 2);
+    });
+
+    it("Given a warm description When a point runs Then it is INCONCLUSIVE, exits 3 and never polls", () => {
+      const sut = runProbe;
+
+      const result = sut({ args: ["org"], env: { STUB_COLD: "50 5 0.98" } });
+
+      assert.equal(result.status, 3);
+      assert.match(result.stdout, /POINT t=0 rep=1 INCONCLUSIVE not cold: 50 5 0.98/);
+      assert.ok(!keysOf(result.log).includes("PROBE_ROWS"));
+    });
+  });
+
+  describe("point measurement", () => {
+    const resultLines = (stdout) => stdout.split("\n").filter((line) => line.startsWith("RESULT "));
+
+    it("Given a drained point When it is measured Then stdout holds the RESULT line and run.sh exits 0", () => {
+      const sut = runProbe;
+
+      const result = sut({ args: ["org"] });
+
+      assert.equal(result.status, 0);
+      assert.deepEqual(resultLines(result.stdout), ["RESULT t=0 rep=1 items=10 hops=2 hops_pred=2 chunk=5.0 max_chunk=9 safety=0.79 streak=2 run_s=3.000 hop_s=1.500 overhead_s=1.500 per_min=200.0"]);
+      assert.match(result.stdout, /POINT t=0 rep=1 GREEN/);
+    });
+
+    it("Given two points and two repetitions When they are measured Then the RESULT lines interleave the points", () => {
+      const sut = runProbe;
+
+      const result = sut({ args: ["org"], env: { BURN_MS_LIST: "0 10", REPEATS: "2" } });
+
+      const order = resultLines(result.stdout).map((line) => line.split(" ").slice(1, 3).join(" "));
+      assert.deepEqual(order, ["t=0 rep=1", "t=10 rep=1", "t=0 rep=2", "t=10 rep=2"]);
+    });
+
+    it("Given a 2000 ms point and no ITEMS When it is measured Then the point is sized on the cold trajectory", () => {
+      const sut = runProbe;
+
+      const result = sut({ args: ["org"], env: { BURN_MS_LIST: "2000", ITEMS: "" } });
+
+      assert.match(resultLines(result.stdout)[0], /^RESULT t=2000 rep=1 items=45 hops=\d+ hops_pred=3 /);
+    });
+
+    it("Given a request left FAILURE When it is measured Then the point is RED, cleaned, unmeasured and exits 1", () => {
+      const sut = runProbe;
+
+      const result = sut({ args: ["org"], env: { STUB_PROBE_ROWS: "1", STUB_NOT_READY: "1" } });
+
+      assert.equal(result.status, 1);
+      assert.match(result.stdout, /POINT t=0 rep=1 RED 1 request\(s\) not READY/);
+      assert.deepEqual(resultLines(result.stdout), []);
+      const keys = keysOf(result.log);
+      assert.deepEqual(keys.slice(keys.indexOf("NOT_READY") + 1, keys.indexOf("DISABLED")), ["REQUESTS_DELETED", "BUSY", "ABORTED"]);
+    });
+
+    it("Given the end read fails When it is measured Then run.sh exits 2", () => {
+      const sut = runProbe;
+
+      const result = sut({ args: ["org"], env: { STUB_FAIL_ON: "END" } });
+
+      assert.equal(result.status, 2);
+    });
+
+    it("Given a chain with no busy hop When it is measured Then the point is INCONCLUSIVE and exits 3", () => {
+      const sut = runProbe;
+
+      const result = sut({ args: ["org"], env: { STUB_EXECUTORS: "2" } });
+
+      assert.equal(result.status, 3);
+      assert.match(result.stdout, /POINT t=0 rep=1 INCONCLUSIVE unexpected chain tail/);
+      assert.deepEqual(resultLines(result.stdout), []);
+    });
+
+    it("Given an end not after T0 When it is measured Then the point is INCONCLUSIVE and exits 3", () => {
+      const sut = runProbe;
+
+      const result = sut({ args: ["org"], env: { STUB_END: "1764500000000" } });
+
+      assert.equal(result.status, 3);
+      assert.match(result.stdout, /POINT t=0 rep=1 INCONCLUSIVE end before T0/);
+    });
+
+    it("Given a rated chain of two executors When it is measured Then the point is measured", () => {
+      const sut = runProbe;
+
+      const result = sut({ args: ["org"], env: { RATE_PER_MINUTE: "100", STUB_EXECUTORS: "2" } });
+
+      assert.equal(result.status, 0);
+      assert.equal(resultLines(result.stdout).length, 1);
+    });
+  });
+
+  describe("summary", () => {
+    it("Given one measured point When the run ends Then stdout holds the header and the row", () => {
+      const sut = runProbe;
+
+      const result = sut({ args: ["org"] });
+
+      assert.match(result.stdout, /API 66\.0 .* engine [0-9a-f]{7,} /);
+      assert.ok(result.stdout.includes("| 0 | 10 | 2 (2) | 200.0 (200.0-200.0) | 200.0 | 2000.0 | 9 (9) | 0.79 (0.79) | 1.50 | 12000 | 288000 | 57600 |"));
+    });
+
+    it("Given a rated run When it ends Then stdout holds the rated row", () => {
+      const sut = runProbe;
+
+      const result = sut({
+        args: ["org"],
+        env: {
+          RATE_PER_MINUTE: "100",
+          ITEMS: "300",
+          H0_SECONDS: "1.07",
+          STUB_EXECUTORS: "10",
+          STUB_END: "1764500130000",
+          STUB_MAX_CHUNK: "50",
+          STUB_SAFETY: "0.98",
+          STUB_STREAK: "7"
+        }
+      });
+
+      assert.ok(result.stdout.includes("| 0 | 100 | 300 | 9 | 138.5 (138.5-138.5) | 137.8 | 94.2 | 8310 | 199440 |"));
+    });
+
+    it("Given an invalid knob When run.sh starts Then it exits 2 and calls no sf", () => {
+      const sut = runProbe;
+
+      const result = sut({ args: ["org"], env: { BURN_MS_LIST: "0 x" } });
+
+      assert.equal(result.status, 2);
+      assert.deepEqual(result.log, []);
     });
   });
 
