@@ -260,7 +260,7 @@ private class JobExecutorQueueableSpawnerTest {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
-    mocks.isRunningSpy.returns(true);
+    mocks.isHeldByOtherThanSpy.returns(true);
     mocks.isAliveSpy.returns(false);
     mocks.getEnqueueDelayInMinutesSpy.returns(1);
     final Id parentJobId = TestDataFactory.generateUniqueFakeId(AsyncApexJob.SObjectType);
@@ -273,6 +273,7 @@ private class JobExecutorQueueableSpawnerTest {
 
     // Assert
     Assert.isNotNull(result, 'an idle continuation ignores the lease');
+    Expect.that(mocks.isHeldByOtherThanSpy).hasNotBeenCalled();
     Expect.that(mocks.isRunningSpy).hasNotBeenCalled();
     Expect.that(mocks.getEnqueueDelayInMinutesSpy).hasBeenCalledTimes(1);
   }
@@ -489,6 +490,8 @@ private class JobExecutorQueueableSpawnerTest {
     // Assert
     Assert.isNull(result, 'an alive executor must keep the Watcher from enqueuing');
     Assert.areEqual(0, enqueuedJobs, 'the Watcher must not even attempt an enqueue');
+    Expect.that(mocks.debugSpy).hasNotBeenCalled();
+    Expect.that(mocks.errorSpy).hasNotBeenCalled();
   }
 
   @IsTest
@@ -508,6 +511,8 @@ private class JobExecutorQueueableSpawnerTest {
     // Assert
     Assert.isNull(result, 'a fresh lease must keep the Watcher from enqueuing');
     Expect.that(mocks.isAliveSpy).hasNotBeenCalled();
+    Expect.that(mocks.debugSpy).hasNotBeenCalled();
+    Expect.that(mocks.errorSpy).hasNotBeenCalled();
   }
 
   @IsTest
