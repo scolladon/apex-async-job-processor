@@ -1,5 +1,7 @@
 @IsTest
 private class JobSelectorImplRateTest {
+  private static final Datetime PASSED_KILL_BACKOFF = Datetime.newInstanceGmt(2026, 1, 15, 10, 35, 0);
+
   @IsTest
   static void givenLimitLoweredBelowLoggedItemsAndNoHint_whenGetEligibleJobs_thenReturnsItsRequests() {
     // Arrange
@@ -70,6 +72,26 @@ private class JobSelectorImplRateTest {
 
     // Assert
     Assert.isTrue(new Map<Id, JobRequest__c>(result).containsKey(requestId), 'Should ignore the rate hint when the description has no rate limit');
+  }
+
+  @IsTest
+  static void givenPassedKillBackoff_whenGetEligibleJobs_thenSelectsKillBackoffUntil() {
+    // Arrange
+    final Id requestId = insertDueRequest(
+      aRateLimitedDescription('BackedOffBeforeJob').withMaxExecutionsPerMinute(10).withRateLog(null).withRateBlockedUntil(null).withKillBackoffUntil(PASSED_KILL_BACKOFF).buildAndInsert(),
+      'BackedOffBeforeJob'
+    );
+    final JobSelectorImpl sut = buildSut();
+
+    // Act
+    Test.startTest();
+    final List<JobRequest__c> result = sut.getEligibleJobs(new List<Id>());
+    Test.stopTest();
+
+    // Assert
+    final Map<Id, JobRequest__c> resultById = new Map<Id, JobRequest__c>(result);
+    Assert.isTrue(resultById.containsKey(requestId), 'Should return requests of a description whose backoff has passed');
+    Assert.areEqual(PASSED_KILL_BACKOFF, resultById.get(requestId).JobDescription__r.KillBackoffUntil__c, 'Should select the kill backoff of the description');
   }
 
   private static JobSelectorImpl buildSut() {

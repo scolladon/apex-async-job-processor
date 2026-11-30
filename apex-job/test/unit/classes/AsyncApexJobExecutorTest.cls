@@ -17,12 +17,13 @@ private class AsyncApexJobExecutorTest {
     // Assert
     Expect.that(mocks.recordJobExecutionSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.isSystemEnabledSpy).hasBeenCalledTimes(1);
-    Expect.that(mocks.enqueueSpy).hasNotBeenCalled();
+    Expect.that(mocks.enqueueContinuationSpy).hasNotBeenCalled();
+    Expect.that(mocks.enqueueIdleContinuationSpy).hasNotBeenCalled();
     Expect.that(mocks.errorSpy).hasNotBeenCalled();
   }
 
   @IsTest
-  static void givenFinalizerContext_whenExecuteWithRemainingJobs_thenExecuteAndReenqueueWith0Delay() {
+  static void givenFinalizerContext_whenExecuteWithRemainingJobs_thenExecuteAndEnqueueContinuation() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
@@ -34,28 +35,24 @@ private class AsyncApexJobExecutorTest {
     sut.execute((FinalizerContext) null);
 
     // Assert
-    Expect.that(mocks.enqueueSpy).hasBeenCalledTimes(1);
-    Expect.that(mocks.enqueueSpy).hasBeenCalledWith(0);
+    Expect.that(mocks.enqueueContinuationSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.recordJobExecutionSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.isSystemEnabledSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.errorSpy).hasNotBeenCalled();
   }
 
   @IsTest
-  static void givenFinalizerContext_whenExecuteWithoutRemainingJobs_thenExecuteAndReenqueueWithDelay() {
+  static void givenFinalizerContext_whenExecuteWithoutRemainingJobs_thenExecuteAndEnqueueIdleContinuation() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
-    mocks.getEnqueueDelayInMinutesSpy.returns(10);
     final AsyncApexJobExecutor sut = new AsyncApexJobExecutor(mocks.factoryStub);
 
     // Act
     sut.execute((FinalizerContext) null);
 
     // Assert
-    Expect.that(mocks.getEnqueueDelayInMinutesSpy).hasBeenCalledTimes(1);
-    Expect.that(mocks.enqueueSpy).hasBeenCalledTimes(1);
-    Expect.that(mocks.enqueueSpy).hasBeenCalledWith(10);
+    Expect.that(mocks.enqueueIdleContinuationSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.recordJobExecutionSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.isSystemEnabledSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.errorSpy).hasNotBeenCalled();
@@ -66,7 +63,7 @@ private class AsyncApexJobExecutorTest {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
-    mocks.enqueueSpy.throwsException(new TestException('Test exception'));
+    mocks.enqueueIdleContinuationSpy.throwsException(new TestException('Test exception'));
     final AsyncApexJobExecutor sut = new AsyncApexJobExecutor(mocks.factoryStub);
 
     // Act
@@ -75,7 +72,7 @@ private class AsyncApexJobExecutorTest {
     // Assert
     Expect.that(mocks.recordJobExecutionSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.isSystemEnabledSpy).hasBeenCalledTimes(1);
-    Expect.that(mocks.enqueueSpy).hasBeenCalledTimes(1);
+    Expect.that(mocks.enqueueIdleContinuationSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.errorSpy).hasBeenCalled();
   }
 
@@ -93,17 +90,15 @@ private class AsyncApexJobExecutorTest {
     // Assert
     Expect.that(mocks.recordJobExecutionSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.errorSpy).hasBeenCalled();
-    Expect.that(mocks.enqueueSpy).hasBeenCalledTimes(1);
+    Expect.that(mocks.enqueueIdleContinuationSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.isSystemEnabledSpy).hasBeenCalledTimes(1);
   }
 
   @IsTest
-  static void givenExecutedResultsAndRecordingThrows_whenFinalizerRuns_thenReenqueueWithIdleDelay() {
+  static void givenExecutedResultsAndRecordingThrows_whenFinalizerRuns_thenEnqueueIdleContinuation() {
     // Arrange
-    final Integer idleDelayInMinutes = 3;
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
-    mocks.getEnqueueDelayInMinutesSpy.returns(idleDelayInMinutes);
     mocks.recordJobExecutionSpy.throwsException(new TestException('Test exception'));
     final AsyncApexJobExecutor sut = new AsyncApexJobExecutor(mocks.factoryStub);
     final Mock jobExecutedMock = Mock.forType(JobExecuted.class);
@@ -113,8 +108,7 @@ private class AsyncApexJobExecutorTest {
     sut.execute((FinalizerContext) null);
 
     // Assert
-    Expect.that(mocks.enqueueSpy).hasBeenCalledTimes(1);
-    Expect.that(mocks.enqueueSpy).hasBeenCalledWith(idleDelayInMinutes);
+    Expect.that(mocks.enqueueIdleContinuationSpy).hasBeenCalledTimes(1);
   }
 
   @IsTest
@@ -130,7 +124,8 @@ private class AsyncApexJobExecutorTest {
     // Assert
     Expect.that(mocks.recordJobExecutionSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.errorSpy).hasBeenCalled();
-    Expect.that(mocks.enqueueSpy).hasNotBeenCalled();
+    Expect.that(mocks.enqueueContinuationSpy).hasNotBeenCalled();
+    Expect.that(mocks.enqueueIdleContinuationSpy).hasNotBeenCalled();
     Expect.that(mocks.isSystemEnabledSpy).hasBeenCalledTimes(1);
   }
 
@@ -182,7 +177,7 @@ private class AsyncApexJobExecutorTest {
     // Assert
     Expect.that(mocks.recordJobExecutionSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.errorSpy).hasNotBeenCalled();
-    Expect.that(mocks.enqueueSpy).hasBeenCalledTimes(1);
+    Expect.that(mocks.enqueueContinuationSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.isSystemEnabledSpy).hasBeenCalledTimes(1);
 
     // Validate timestamps propagated when staging
@@ -190,7 +185,7 @@ private class AsyncApexJobExecutorTest {
     final List<JobExecuted> recorded = (List<JobExecuted>) args.get(0);
     Assert.areEqual(1, recorded.size(), 'One job executed should be recorded');
     final JobExecuted captured = recorded[0];
-    captured.stageExecution();
+    captured.stageOutcomeOn(captured.jobDescription);
     final JobRequest__c staged = jobs[0];
     Assert.isNotNull(staged.LastSelectionDateTime__c, 'Selection time should be set from executable');
     Assert.isNotNull(staged.LastExecutionDateTime__c, 'End time should fallback to now in killed path');
@@ -211,7 +206,8 @@ private class AsyncApexJobExecutorTest {
     Expect.that(mocks.attachSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.isSystemEnabledSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.recordJobExecutionSpy).hasNotBeenCalled();
-    Expect.that(mocks.enqueueSpy).hasNotBeenCalled();
+    Expect.that(mocks.enqueueContinuationSpy).hasNotBeenCalled();
+    Expect.that(mocks.enqueueIdleContinuationSpy).hasNotBeenCalled();
   }
 
   @IsTest
@@ -229,7 +225,8 @@ private class AsyncApexJobExecutorTest {
     Expect.that(mocks.attachSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.isSystemEnabledSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.recordJobExecutionSpy).hasNotBeenCalled();
-    Expect.that(mocks.enqueueSpy).hasNotBeenCalled();
+    Expect.that(mocks.enqueueContinuationSpy).hasNotBeenCalled();
+    Expect.that(mocks.enqueueIdleContinuationSpy).hasNotBeenCalled();
     Expect.that(mocks.getJobCandidatesSpy).hasBeenCalledTimes(1);
   }
 
@@ -260,7 +257,8 @@ private class AsyncApexJobExecutorTest {
     Expect.that(mocks.isSystemEnabledSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.getJobCandidatesSpy).hasBeenCalledTimes(2);
     Expect.that(executeChunkSpy).hasBeenCalledTimes(1);
-    Expect.that(mocks.enqueueSpy).hasNotBeenCalled();
+    Expect.that(mocks.enqueueContinuationSpy).hasNotBeenCalled();
+    Expect.that(mocks.enqueueIdleContinuationSpy).hasNotBeenCalled();
     Expect.that(mocks.debugSpy).hasBeenCalledWith('Job executed: ' + EXECUTION_SUMMARY);
   }
 
@@ -291,7 +289,8 @@ private class AsyncApexJobExecutorTest {
     Expect.that(mocks.getJobCandidatesSpy).hasBeenCalledTimes(1);
     Expect.that(executeChunkSpy).hasNotBeenCalled();
     Expect.that(mocks.recordJobExecutionSpy).hasNotBeenCalled();
-    Expect.that(mocks.enqueueSpy).hasNotBeenCalled();
+    Expect.that(mocks.enqueueContinuationSpy).hasNotBeenCalled();
+    Expect.that(mocks.enqueueIdleContinuationSpy).hasNotBeenCalled();
   }
 
   @IsTest
@@ -313,7 +312,7 @@ private class AsyncApexJobExecutorTest {
     Assert.areEqual(ApexJobStatus.KILLED, recorded[0].jobExecutionResult.status, 'The tail must be recorded as KILLED');
     Assert.isTrue(recorded[0].executable === inFlight, 'The killed entry must carry the tail chunk');
     Expect.that(mocks.errorSpy).hasNotBeenCalled();
-    Expect.that(mocks.enqueueSpy).hasBeenCalledWith(0);
+    Expect.that(mocks.enqueueContinuationSpy).hasBeenCalledTimes(1);
   }
 
   @IsTest
@@ -352,7 +351,7 @@ private class AsyncApexJobExecutorTest {
     Assert.isTrue(recorded[1].executable === currentChunk, 'The killed entry must carry the in-flight chunk');
     Assert.areEqual(ApexJobStatus.KILLED, recorded[1].jobExecutionResult.status, 'The in-flight chunk must be KILLED');
     assertRolledBack(stagedRequestOf(recorded[0]));
-    Expect.that(mocks.enqueueSpy).hasBeenCalledWith(0);
+    Expect.that(mocks.enqueueContinuationSpy).hasBeenCalledTimes(1);
   }
 
   @IsTest
@@ -399,7 +398,7 @@ private class AsyncApexJobExecutorTest {
     assertRolledBack(stagedRequestOf(recorded[0]));
     Assert.areEqual(ApexJobStatus.KILLED, recorded[1].jobExecutionResult.status, 'The tail must be KILLED');
     Assert.isTrue(recorded[1].executable === chunkB, 'The killed entry must carry the tail chunk');
-    Expect.that(mocks.enqueueSpy).hasBeenCalledWith(0);
+    Expect.that(mocks.enqueueContinuationSpy).hasBeenCalledTimes(1);
   }
 
   @IsTest
@@ -423,7 +422,7 @@ private class AsyncApexJobExecutorTest {
     assertRolledBack(stagedRequestOf(recorded[0]));
     Assert.areEqual(ApexJobStatus.KILLED, recorded[1].jobExecutionResult.status, 'The tail must be KILLED');
     Assert.isTrue(recorded[1].executable === chunkB, 'The killed entry must carry the tail chunk');
-    Expect.that(mocks.enqueueSpy).hasBeenCalledWith(0);
+    Expect.that(mocks.enqueueContinuationSpy).hasBeenCalledTimes(1);
   }
 
   @IsTest
@@ -450,10 +449,8 @@ private class AsyncApexJobExecutorTest {
   @IsTest
   static void givenRolledBackChunkAndRecordingThrows_whenFinalizerRuns_thenRollbackLineIsLoggedBeforeFailure() {
     // Arrange
-    final Integer idleDelayInMinutes = 3;
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
-    mocks.getEnqueueDelayInMinutesSpy.returns(idleDelayInMinutes);
     mocks.recordJobExecutionSpy.throwsException(new TestException('Test exception'));
     final AsyncApexJobExecutor sut = new AsyncApexJobExecutor(mocks.factoryStub);
     sut.jobExecutionResults.add(new JobExecuted(mocks.factoryStub, buildExecutable(mocks), buildCompletedResult(ApexJobStatus.SUCCESS)));
@@ -465,16 +462,14 @@ private class AsyncApexJobExecutorTest {
     // Assert
     Expect.that(mocks.errorSpy).hasBeenCalledTimes(3);
     Assert.isTrue(((String) mocks.errorSpy.getArguments(0).get(0)).startsWith(ROLLED_BACK_LOG_PREFIX), 'The rollback line must be logged first');
-    Expect.that(mocks.enqueueSpy).hasBeenCalledWith(idleDelayInMinutes);
+    Expect.that(mocks.enqueueIdleContinuationSpy).hasBeenCalledTimes(1);
   }
 
   @IsTest
-  static void givenNoResultAndNoPointer_whenFinalizerRunsWithUnhandledException_thenRecordsNothingAndReenqueuesWithIdleDelay() {
+  static void givenNoResultAndNoPointer_whenFinalizerRunsWithUnhandledException_thenRecordsNothingAndEnqueuesIdleContinuation() {
     // Arrange
-    final Integer idleDelayInMinutes = 3;
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.isSystemEnabledSpy.returns(true);
-    mocks.getEnqueueDelayInMinutesSpy.returns(idleDelayInMinutes);
     final AsyncApexJobExecutor sut = new AsyncApexJobExecutor(mocks.factoryStub);
 
     // Act
@@ -483,7 +478,7 @@ private class AsyncApexJobExecutorTest {
     // Assert
     Assert.isTrue(recordedEntries(mocks).isEmpty(), 'Nothing must be recorded');
     Expect.that(mocks.errorSpy).hasNotBeenCalled();
-    Expect.that(mocks.enqueueSpy).hasBeenCalledWith(idleDelayInMinutes);
+    Expect.that(mocks.enqueueIdleContinuationSpy).hasBeenCalledTimes(1);
   }
 
   @IsTest
@@ -505,7 +500,7 @@ private class AsyncApexJobExecutorTest {
     Assert.areEqual(2, recorded.size(), 'Both results must be recorded');
     Assert.isTrue(recorded[0] === first && recorded[1] === second, 'Results must be recorded unchanged');
     Expect.that(mocks.errorSpy).hasNotBeenCalled();
-    Expect.that(mocks.enqueueSpy).hasBeenCalledWith(0);
+    Expect.that(mocks.enqueueContinuationSpy).hasBeenCalledTimes(1);
   }
 
   @IsTest
@@ -639,7 +634,7 @@ private class AsyncApexJobExecutorTest {
   }
 
   private static JobRequest__c stagedRequestOf(final JobExecuted entry) {
-    entry.stageExecution();
+    entry.stageOutcomeOn(entry.jobDescription);
     return entry.jobRequests[0];
   }
 

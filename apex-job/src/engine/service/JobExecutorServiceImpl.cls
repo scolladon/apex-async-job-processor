@@ -2,7 +2,22 @@ public inherited sharing class JobExecutorServiceImpl implements JobExecutorServ
   private static final String PROCESSING_QUEUEABLE_STATUS = 'Processing';
   private static final String QUEUEABLE_JOB_TYPE = 'Queueable';
 
+  private final ApexJobFactory factory;
+
+  public JobExecutorServiceImpl() {
+    this(new ApexJobFactoryImpl());
+  }
+
+  @TestVisible
+  private JobExecutorServiceImpl(final ApexJobFactory factory) {
+    this.factory = factory;
+  }
+
   public Boolean isRunning(final Id jobExecutorToExclude) {
+    return this.factory.getExecutorLease().isHeldByOtherThan(jobExecutorToExclude) || this.isProcessing(jobExecutorToExclude);
+  }
+
+  public Boolean isProcessing(final Id jobExecutorToExclude) {
     final Integer asyncApexJobExecutorCount = [
       SELECT COUNT()
       FROM AsyncApexJob

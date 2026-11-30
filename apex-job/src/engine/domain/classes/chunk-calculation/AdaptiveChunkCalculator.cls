@@ -23,9 +23,7 @@ public without sharing class AdaptiveChunkCalculator implements ChunkSizeCalcula
     Decimal chunk = calculateFromModel(job, available);
 
     // Apply hard limits
-    if (job.MaxChunkSizeLimit__c > 0) {
-      chunk = Math.min(chunk, job.MaxChunkSizeLimit__c);
-    }
+    chunk = new ChunkSizeLimit(job.MaxChunkSizeLimit__c).cap(chunk);
     if (job.SmallestFailingChunk__c > 1) {
       chunk = Math.min(chunk, job.SmallestFailingChunk__c - 1);
     }

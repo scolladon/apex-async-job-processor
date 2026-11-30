@@ -327,4 +327,30 @@ private class ApexJobFactoryImplTest {
     Assert.isNotNull(result, 'ConsumptionLearner should not be null');
     Assert.isInstanceOfType(result, AdaptiveConsumptionLearner.class, 'ConsumptionLearner should be of type AdaptiveConsumptionLearner');
   }
+
+  @IsTest
+  static void givenFactoryImpl_whenGetExecutorLease_thenReturnsExecutorLeaseImpl() {
+    // Arrange
+    ApexJobFactory sut = new ApexJobFactoryImpl();
+
+    // Act
+    ExecutorLease result = sut.getExecutorLease();
+
+    // Assert
+    Assert.isInstanceOfType(result, ExecutorLeaseImpl.class, 'ExecutorLease should be of type ExecutorLeaseImpl');
+  }
+
+  @IsTest
+  static void givenFactoryImpl_whenGetExecutorLeaseCalledTwice_thenReturnsSameInstance() {
+    // Arrange
+    ApexJobFactory sut = new ApexJobFactoryImpl();
+    ApexJobFactory sut2 = new ApexJobFactoryImpl();
+
+    // Act
+    ExecutorLease result1 = sut.getExecutorLease();
+    ExecutorLease result2 = sut2.getExecutorLease();
+
+    // Assert
+    Assert.areEqual(result1, result2, 'ExecutorLease should return the same singleton instance');
+  }
 }

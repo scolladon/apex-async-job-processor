@@ -1,5 +1,8 @@
 @IsTest
 private class LimitServiceImplTest {
+  // literal on purpose: the reserve the engine needs for its lease write is exactly one statement and one row
+  private static final Integer EXPECTED_RESERVE = 1;
+
   @IsTest
   static void givenService_whenStartSnapshot_thenSnapshotIsInitialized() {
     // Arrange
@@ -126,5 +129,52 @@ private class LimitServiceImplTest {
     Integer expectedCpuTime = (Integer) (availableCpuTime * ApexJobConstant.AVAILABLE_LIMITS_BUFFER);
     // Allow for ±10ms difference due to rounding and computing
     Assert.isTrue(expectedCpuTime - result.cpuTime <= 10, 'CPU time should be approximately reduced by the AVAILABLE_LIMITS_BUFFER. Expected: ' + expectedCpuTime + ', Actual: ' + result.cpuTime);
+  }
+
+  @IsTest
+  static void givenFreshTransaction_whenGetAvailableLimits_thenReservesOneDmlStatementAndRow() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+
+    // Act
+    final LimitsUsage result = sut.getAvailableLimits();
+
+    // Assert
+    Assert.areEqual(Limits.getLimitDmlStatements() - Limits.getDmlStatements() - EXPECTED_RESERVE, result.dmlStatements, 'One DML statement should be reserved for the engine');
+    Assert.areEqual(Limits.getLimitDmlRows() - Limits.getDmlRows() - EXPECTED_RESERVE, result.dmlRows, 'One DML row should be reserved for the engine');
+  }
+
+  @IsTest
+  static void givenFreshTransaction_whenHasDmlRoom_thenTrue() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+
+    // Act
+    final Boolean result = sut.hasDmlRoom();
+
+    // Assert
+    Assert.isTrue(result, 'A fresh transaction should have DML room');
+  }
+
+  @IsTest
+  static void givenEveryDmlStatementUsed_whenHasDmlRoom_thenFalse() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    useEveryDmlStatement();
+
+    // Act
+    final Boolean result = sut.hasDmlRoom();
+
+    // Assert
+    Assert.isFalse(result, 'No DML room should be left once every statement is used');
+  }
+
+  // each savepoint counts as one DML statement and writes no row
+  private static void useEveryDmlStatement() {
+    if (Limits.getDmlStatements() >= Limits.getLimitDmlStatements()) {
+      return;
+    }
+    Database.setSavepoint();
+    useEveryDmlStatement();
   }
 }

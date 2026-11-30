@@ -2,6 +2,7 @@ public without sharing class JobRepositoryImpl implements JobRepository {
   private static final String JOBIDS_SEP = ';';
   private static final Integer MAX_TRACKED_JOB_IDS = 20;
   private static final Integer ID_15_LENGTH = 15;
+  private static final String LEARNING_FAILED_PREFIX = 'AsyncJob: learning skipped for ';
 
   private ApexJobFactory factory;
 
@@ -65,32 +66,59 @@ public without sharing class JobRepositoryImpl implements JobRepository {
   }
 
   public void recordJobExecution(final List<JobExecuted> executedJobs, final FinalizerContext ctx) {
-    final String asyncJobId = ctx.getAsyncApexJobId();
-    final Integer executedJobsSize = executedJobs.size();
-    if (executedJobsSize == 0) {
+    if (executedJobs.isEmpty()) {
       return;
     }
-    final List<JobRequest__c> jobsToDelete = new List<JobRequest__c>();
-    final List<JobRequest__c> jobsToUpdate = new List<JobRequest__c>();
-    final List<SObject> recordsToUpdate = new List<SObject>();
-    for (Integer i = 0; i < executedJobsSize; ++i) {
-      final JobExecuted executedJob = executedJobs[i];
-      final List<JobRequest__c> executedJobRequests = executedJob.jobRequests;
-      final Integer executedJobRequestsSize = executedJobRequests.size();
-      executedJob.stageExecution();
-      for (Integer j = 0; j < executedJobRequestsSize; ++j) {
-        final JobRequest__c job = executedJobRequests[j];
-        job.JobIds__c = JobRepositoryImpl.buildJobIds(job.JobIds__c, asyncJobId);
-        jobsToUpdate.add(job); // add it to update the metrics, even if they should be deleted
-        if (JobRepositoryImpl.shouldDeleteJobRequest(job)) {
-          jobsToDelete.add(job);
-        }
-      }
-      recordsToUpdate.add(executedJob.jobDescription);
+    final String asyncJobId = ctx.getAsyncApexJobId();
+    final Map<Id, JobDescription__c> storedById = this.rereadDescriptions(executedJobs);
+    final WriteBatch batch = new WriteBatch();
+    for (JobExecuted executed : executedJobs) {
+      final ExecutionWriteBack writeBack = new ExecutionWriteBack(executed, storedById.get(executed.jobDescription.Id));
+      executed.stageOutcomeOn(writeBack.outcomeTarget());
+      JobRepositoryImpl.stampJobIds(executed.jobRequests, asyncJobId);
+      batch.requestRows.addAll(writeBack.requestRows());
+      batch.requestsToDelete.addAll(JobRepositoryImpl.successfulRequestsOf(executed));
+      batch.descriptionRows.addAll(this.descriptionRowsOf(executed, writeBack));
     }
-    recordsToUpdate.addAll(jobsToUpdate);
-    Database.update(recordsToUpdate, false, AccessLevel.SYSTEM_MODE);
-    Database.delete(jobsToDelete, false, AccessLevel.SYSTEM_MODE);
+    Database.update(batch.rows(), false, AccessLevel.SYSTEM_MODE);
+    Database.delete(batch.requestsToDelete, false, AccessLevel.SYSTEM_MODE);
+  }
+
+  private Map<Id, JobDescription__c> rereadDescriptions(final List<JobExecuted> executedJobs) {
+    final List<String> columns = new List<String>{ 'Id', 'RateLog__c', 'MaxExecutionsPerMinute__c' };
+    columns.addAll(ExecutionWriteBack.learningFieldNames());
+    final String soql = 'SELECT ' + String.join(columns, ', ') + ' FROM JobDescription__c WHERE Id IN :ids';
+    final Map<String, Object> binds = new Map<String, Object>{ 'ids' => JobRepositoryImpl.extractDescriptionIds(executedJobs) };
+    return new Map<Id, JobDescription__c>((List<JobDescription__c>) Database.queryWithBinds(soql, binds, AccessLevel.SYSTEM_MODE));
+  }
+
+  private List<JobDescription__c> descriptionRowsOf(final JobExecuted executed, final ExecutionWriteBack writeBack) {
+    if (writeBack.isChanged()) {
+      return writeBack.outcomeRows();
+    }
+    try {
+      executed.stageLearning();
+      return writeBack.learnedRows();
+    } catch (Exception e) {
+      this.factory.getLogger().error(LEARNING_FAILED_PREFIX + executed.describeExecution() + ': ' + e.getTypeName() + ': ' + e.getMessage());
+      return writeBack.outcomeRows();
+    }
+  }
+
+  private static void stampJobIds(final List<JobRequest__c> requests, final String asyncJobId) {
+    for (JobRequest__c request : requests) {
+      request.JobIds__c = JobRepositoryImpl.buildJobIds(request.JobIds__c, asyncJobId);
+    }
+  }
+
+  private static List<JobRequest__c> successfulRequestsOf(final JobExecuted executed) {
+    final List<JobRequest__c> successful = new List<JobRequest__c>();
+    for (JobRequest__c request : executed.jobRequests) {
+      if (JobRepositoryImpl.shouldDeleteJobRequest(request)) {
+        successful.add(request);
+      }
+    }
+    return successful;
   }
 
   private static Boolean shouldDeleteJobRequest(final JobRequest__c jobRequest) {
@@ -109,5 +137,17 @@ public without sharing class JobRepositoryImpl implements JobRepository {
       kept.add(values[i]);
     }
     return kept;
+  }
+
+  private class WriteBatch {
+    public final List<SObject> descriptionRows = new List<SObject>();
+    public final List<SObject> requestRows = new List<SObject>();
+    public final List<JobRequest__c> requestsToDelete = new List<JobRequest__c>();
+
+    public List<SObject> rows() {
+      final List<SObject> all = new List<SObject>(this.descriptionRows);
+      all.addAll(this.requestRows);
+      return all;
+    }
   }
 }

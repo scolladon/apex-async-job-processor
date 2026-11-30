@@ -487,7 +487,7 @@ public class AsyncProcessorTest {
 
       // Assert
       Assert.areEqual(1, countStartingWith(recordedMessages, 'DEBUG:Job executed: '), 'The Queueable should log through the configured logger');
-      Assert.areEqual(1, countStartingWith(recordedMessages, 'DEBUG:Enqueued AsyncApexJobExecutor.execute() again in '), 'The Finalizer should log through the configured logger');
+      Assert.areEqual(1, countStartingWith(recordedMessages, 'DEBUG:Enqueued AsyncApexJobExecutor.execute() again: '), 'The Finalizer should log through the configured logger');
       Assert.areEqual(1, countStartingWith(recordedMessages, FLUSH_MARKER), 'Only the Finalizer should flush the configured logger');
     }
   }
@@ -508,7 +508,7 @@ public class AsyncProcessorTest {
     final ApexJobConfig__c config = new ApexJobConfig__c(Enabled__c = true, LoggerClassName__c = 'AsyncProcessorTest.RecordingLogger');
     insert as system config;
     ApexJobFactoryForTest factory = new ApexJobFactoryForTest();
-    MethodSpy enqueueSpy = factory.spawnerMock.spyOn('enqueue');
+    MethodSpy enqueueSpy = factory.spawnerMock.spyOn('enqueueIdleContinuation');
     enqueueSpy.throwsException(new TestException('Test error'));
     final AsyncApexJobExecutor sut = new AsyncApexJobExecutor(factory);
 

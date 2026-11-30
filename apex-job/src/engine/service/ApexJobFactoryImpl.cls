@@ -5,6 +5,7 @@ public virtual class ApexJobFactoryImpl implements ApexJobFactory {
   private static JobExecutorSpawner spawnerInstance;
   private static JobExecutorService executorServiceInstance;
   private static JobExecutorFinalizerAttacher finalizerAttacherInstance;
+  private static ExecutorLease executorLeaseInstance;
   private static ApexJobConfigService configServiceInstance;
   private static LimitService limitServiceInstance;
   private static ChunkSizeCalculator chunkSizeCalculatorInstance;
@@ -60,6 +61,13 @@ public virtual class ApexJobFactoryImpl implements ApexJobFactory {
     return ApexJobFactoryImpl.finalizerAttacherInstance;
   }
 
+  public ExecutorLease getExecutorLease() {
+    if (ApexJobFactoryImpl.executorLeaseInstance == null) {
+      ApexJobFactoryImpl.executorLeaseInstance = new ExecutorLeaseImpl();
+    }
+    return ApexJobFactoryImpl.executorLeaseInstance;
+  }
+
   public ApexJobConfigService getConfigService() {
     if (ApexJobFactoryImpl.configServiceInstance == null) {
       ApexJobFactoryImpl.configServiceInstance = new ApexJobConfigServiceImpl();
@@ -81,7 +89,7 @@ public virtual class ApexJobFactoryImpl implements ApexJobFactory {
     return ApexJobFactoryImpl.chunkSizeCalculatorInstance;
   }
 
-  public ConsumptionLearner getConsumptionLearner(final JobDescription__c jobDescription) {
+  public virtual ConsumptionLearner getConsumptionLearner(final JobDescription__c jobDescription) {
     return new AdaptiveConsumptionLearner(jobDescription);
   }
 

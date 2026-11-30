@@ -410,11 +410,11 @@ private class JobRepositoryImplTest {
       .build();
     insert as system jobDesc;
     final JobRequest__c jobRequest = ApexJobTestFixture.aJobRequest().withName('FloorKilledJob').withJobDescription(jobDesc.Id).ready().withAttemptNumber(0).enabled().build();
-    jobRequest.JobDescription__r = jobDesc;
     insert as system jobRequest;
+    final JobRequest__c selectedRequest = new JobSelectorImpl().getEligibleJobs(new List<Id>())[0];
     final ApexJobResult result = new ApexJobResult(ApexJobStatus.KILLED, new ApexJobResult.ApexJobError('Too many DML statements: 151', ''));
     final Id asyncJobId = TestDataFactory.generateUniqueFakeId(JobDescription__c.SObjectType);
-    final JobExecuted killed = new JobExecuted(new ApexJobFactoryImpl(), new JobExecutable(new ApexJobFactoryImpl(), new List<JobRequest__c>{ jobRequest }), result);
+    final JobExecuted killed = new JobExecuted(new ApexJobFactoryImpl(), new JobExecutable(new ApexJobFactoryImpl(), new List<JobRequest__c>{ selectedRequest }), result);
     final JobRepository sut = new JobRepositoryImpl();
 
     // Act
@@ -462,7 +462,8 @@ private class JobRepositoryImplTest {
       .withFutureCalls(1)
       .build();
     final Id asyncJobId = TestDataFactory.generateUniqueFakeId(JobDescription__c.SObjectType);
-    final JobExecuted executed = new JobExecuted(new ApexJobFactoryImpl(), new JobExecutable(new ApexJobFactoryImpl(), new List<JobRequest__c>{ jobRequest }), result);
+    final JobExecutable executable = new JobExecutable(new ApexJobFactoryImpl(), new List<JobRequest__c>{ jobRequest });
+    final JobExecuted executed = new JobExecuted(new ApexJobFactoryImpl(), executable, result);
     final JobRepository sut = new JobRepositoryImpl();
 
     // Act
@@ -472,7 +473,7 @@ private class JobRepositoryImplTest {
 
     // Assert
     final JobDescription__c persisted = [SELECT RateLog__c, RateBlockedUntil__c FROM JobDescription__c WHERE Id = :jobDesc.Id WITH SYSTEM_MODE];
-    final Long endMs = jobDesc.LastExecutionDateTime__c.getTime();
+    final Long endMs = executable.getEndTime().getTime();
     final Long hintMs = persisted.RateBlockedUntil__c.getTime();
     Assert.areEqual(endMs + ':1;', persisted.RateLog__c, 'Log should be persisted with the chunk end and size');
     Assert.areEqual(0, Math.mod(hintMs, 1000), 'Persisted hint should be a whole second');

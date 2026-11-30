@@ -182,6 +182,6 @@ public without sharing class AdaptiveConsumptionLearner implements ConsumptionLe
     this.job.ConsecutiveFailures__c = 0;
     this.job.SuccessStreak__c = this.job.SuccessStreak__c + 1;
     this.job.SmallestFailingChunk__c = 0;
-    this.job.MaxChunkSize__c = Math.min(Math.max(this.job.MaxChunkSize__c, chunkSize), this.job.MaxChunkSizeLimit__c);
+    this.job.MaxChunkSize__c = new ChunkSizeLimit(this.job.MaxChunkSizeLimit__c).cap(Math.max(this.job.MaxChunkSize__c, chunkSize));
   }
 }

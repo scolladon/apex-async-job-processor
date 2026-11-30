@@ -1,5 +1,8 @@
 @IsTest
 private class AdaptiveChunkCalculatorTest {
+  // floor((500 - 100) * 0.9 / 10 + 1)
+  private static final Integer MODEL_CHUNK_BELOW_DEFAULT_CAP = 37;
+
   @IsTest
   private static void givenJobWithMaxChunkBelow1_whenGetMaxPossible_thenReturn1() {
     // Arrange
@@ -265,5 +268,46 @@ private class AdaptiveChunkCalculatorTest {
 
     // Assert
     Assert.areEqual(0, result, 'One item ended 10 s ago against a limit of 1');
+  }
+
+  @IsTest
+  private static void givenBlankMaxChunkSizeLimit_whenGetMaxPossible_thenModelChunkNotCapped() {
+    // Arrange
+    final AdaptiveChunkCalculator sut = new AdaptiveChunkCalculator(limitServiceWithCpu500());
+
+    // Act
+    final Integer result = sut.getMaxPossible(aJobWithChunkSizeLimit(null));
+
+    // Assert
+    Assert.areEqual(MODEL_CHUNK_BELOW_DEFAULT_CAP, result, 'A blank limit should not cap the model chunk');
+  }
+
+  @IsTest
+  private static void givenZeroMaxChunkSizeLimit_whenGetMaxPossible_thenModelChunkNotCapped() {
+    // Arrange
+    final AdaptiveChunkCalculator sut = new AdaptiveChunkCalculator(limitServiceWithCpu500());
+
+    // Act
+    final Integer result = sut.getMaxPossible(aJobWithChunkSizeLimit(0));
+
+    // Assert
+    Assert.areEqual(MODEL_CHUNK_BELOW_DEFAULT_CAP, result, 'A zero limit should not cap the model chunk');
+  }
+
+  private static LimitService limitServiceWithCpu500() {
+    final Mock limitServiceMock = Mock.forType(LimitService.class);
+    limitServiceMock.spyOn('getAvailableLimits').returns(ApexJobTestFixture.aLimitsUsage().withCpuTime(500).build());
+    return (LimitService) limitServiceMock.stub;
+  }
+
+  private static JobDescription__c aJobWithChunkSizeLimit(final Decimal chunkSizeLimit) {
+    final JobDescription__c job = ApexJobTestFixture.aJobDescription()
+      .withMaxChunkSize(100)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, 100)
+      .withConsumption(JobDescription__c.CpuTimePerItemConsumption__c, 10)
+      .withConsumption(JobDescription__c.CpuTimeSafety__c, 0.9)
+      .build();
+    job.MaxChunkSizeLimit__c = chunkSizeLimit;
+    return job;
   }
 }

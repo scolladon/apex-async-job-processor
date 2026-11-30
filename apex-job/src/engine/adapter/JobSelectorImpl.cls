@@ -58,6 +58,7 @@ public without sharing class JobSelectorImpl implements JobSelector {
         JobDescription__r.VariationResetThreshold__c,
         JobDescription__r.LearningRate__c,
         JobDescription__r.ConsecutiveVariationCount__c,
+        JobDescription__r.KillBackoffUntil__c,
         JobDescription__r.VariationResetCount__c,
         JobDescription__r.KillCooldownCount__c,
         // Rate limit fields

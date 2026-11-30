@@ -1,5 +1,8 @@
 public without sharing class AsyncApexJobExecutor implements Finalizer, Queueable, Database.AllowsCallouts {
   private static final String ROLLED_BACK_CHUNK_LOG_PREFIX = 'AsyncJob: chunk rolled back ';
+  private static final String ENQUEUED_LOG_PREFIX = 'Enqueued AsyncApexJobExecutor.execute() again: ';
+  private static final String CONTINUATION = 'continuation';
+  private static final String IDLE_CONTINUATION = 'idle continuation';
 
   private ApexJobConfigService configService;
   @TestVisible
@@ -26,6 +29,15 @@ public without sharing class AsyncApexJobExecutor implements Finalizer, Queueabl
     final JobExecutorFinalizerAttacher finalizerAttacher = this.factory.getFinalizerAttacher();
     finalizerAttacher.attach(this);
     this.runChunks(queueableContext);
+    this.holdLeaseAfterWork(queueableContext.getJobId());
+  }
+
+  // Last act of the Queueable: DML before a callout drops the callout descriptions.
+  private void holdLeaseAfterWork(final Id ownJobId) {
+    if (this.jobExecutionResults.isEmpty()) {
+      return;
+    }
+    this.factory.getExecutorLease().holdFor(ownJobId);
   }
 
   private void runChunks(final QueueableContext queueableContext) {
@@ -59,9 +71,11 @@ public without sharing class AsyncApexJobExecutor implements Finalizer, Queueabl
 
   public void execute(FinalizerContext finalizerContext) {
     this.factory.adoptLogger(this.logger);
+    final Id parentJobId = finalizerContext?.getAsyncApexJobId();
     try {
       this.recordExecution(finalizerContext);
-      this.reenqueue();
+      this.factory.getExecutorLease().releaseFor(parentJobId);
+      this.reenqueue(parentJobId);
     } finally {
       this.logger.flush();
     }
@@ -81,14 +95,12 @@ public without sharing class AsyncApexJobExecutor implements Finalizer, Queueabl
     }
   }
 
-  private void reenqueue() {
+  private void reenqueue(final Id parentJobId) {
     try {
       if (this.configService.isSystemEnabled() != true) {
         return;
       }
-      Integer delayInMinutes = this.getDelayInMinutes();
-      this.factory.getSpawner().enqueue(delayInMinutes);
-      this.logger.debug('Enqueued AsyncApexJobExecutor.execute() again in ' + delayInMinutes + ' minutes');
+      this.enqueueNext(parentJobId);
     } catch (Exception e) {
       this.logger.debug('AsyncJob: Error while enqueuing AsyncApexJobExecutor, engine killed');
       this.logger.error(e.getMessage());
@@ -150,11 +162,15 @@ public without sharing class AsyncApexJobExecutor implements Finalizer, Queueabl
     this.jobExecutionResults.clear();
   }
 
-  private Integer getDelayInMinutes() {
+  private void enqueueNext(final Id parentJobId) {
+    final JobExecutorSpawner spawner = this.factory.getSpawner();
     if (this.jobExecutionResults.isEmpty()) {
-      return this.configService.getEnqueueDelayInMinutes();
+      spawner.enqueueIdleContinuation(parentJobId);
+      this.logger.debug(ENQUEUED_LOG_PREFIX + IDLE_CONTINUATION);
+      return;
     }
-    return 0;
+    spawner.enqueueContinuation(parentJobId);
+    this.logger.debug(ENQUEUED_LOG_PREFIX + CONTINUATION);
   }
 
   private Boolean cannotRun(final Id jobExecutorToExclude) {

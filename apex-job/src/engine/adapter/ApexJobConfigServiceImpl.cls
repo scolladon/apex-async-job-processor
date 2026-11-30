@@ -1,17 +1,16 @@
 public without sharing class ApexJobConfigServiceImpl implements ApexJobConfigService {
   private static final Integer MAX_ENQUEUE_DELAY_IN_MINUTES = 10;
   private static final Integer MIN_ENQUEUE_DELAY_IN_MINUTES = 0;
-  private static final Integer DEFAULT_IDLE_ENQUEUE_DELAY_IN_MINUTES = 1;
 
   public Boolean isSystemEnabled() {
     return this.getConfig()?.Enabled__c == true;
   }
 
   public Integer getEnqueueDelayInMinutes() {
-    Integer enqueueDelayInMinutes = DEFAULT_IDLE_ENQUEUE_DELAY_IN_MINUTES;
+    Integer enqueueDelayInMinutes = ApexJobConstant.DEFAULT_IDLE_ENQUEUE_DELAY_IN_MINUTES;
 
     if (this.nowOutsideBusinessHours()) {
-      enqueueDelayInMinutes = Integer.valueOf(this.getConfig()?.EnqueueDelayOutsideBusinessHours__c ?? DEFAULT_IDLE_ENQUEUE_DELAY_IN_MINUTES);
+      enqueueDelayInMinutes = Integer.valueOf(this.getConfig()?.EnqueueDelayOutsideBusinessHours__c ?? ApexJobConstant.DEFAULT_IDLE_ENQUEUE_DELAY_IN_MINUTES);
     }
 
     enqueueDelayInMinutes = Math.max(Math.min(enqueueDelayInMinutes, MAX_ENQUEUE_DELAY_IN_MINUTES), MIN_ENQUEUE_DELAY_IN_MINUTES);
@@ -23,7 +22,7 @@ public without sharing class ApexJobConfigServiceImpl implements ApexJobConfigSe
     return this.getConfig()?.LoggerClassName__c;
   }
 
-  private ApexJobConfig__c getConfig() {
+  public ApexJobConfig__c getConfig() {
     return ApexJobConfig__c.getOrgDefaults();
   }
 
