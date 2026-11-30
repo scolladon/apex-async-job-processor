@@ -2,6 +2,10 @@
 
 How many items per minute one description processes, and how to measure it again. The model is derived from the engine code; the numbers come from the probe in [scripts/probes/throughput](../scripts/probes/throughput/README.md). Every number starts from a fresh description at its cold defaults, so it includes the warm-up a new subscriber meets.
 
+## Summary
+
+On a scratch org, from a fresh description at its cold defaults, one description processes a median of 3,367 trivial items per minute (t = 0; 2,956-4,141 over three repetitions) and 511 per minute at 100 ms per item (507-518). The CPU-bound point (2,000 ms per item) reaches 29.7 per minute with a chunk of 23 after three hops. With `MaxExecutionsPerMinute__c` = 100 the run delivers 142.3 per minute, warm-up included, against 95.0 once the idle delays dominate. Every number starts from a fresh description at its cold defaults and includes the warm-up a subscriber meets. A production pod may differ from a scratch org.
+
 ## Model
 
 Single description, enough requests queued, starting from a fresh description at its cold defaults. The steady state is the limit the warm-up converges to.
@@ -46,14 +50,14 @@ E = 86,400 / H                      async executions per day while busy (one per
 
 ### Regimes
 
-| Regime     | When                     | X                                             |
-| ---------- | ------------------------ | --------------------------------------------- |
-| Hop-bound  | t << h / C (about 20 ms) | towards 60 · 50 / h                           |
-| Item-bound | h / C << t <= 1.14 s     | about 60 / t, minus the share h / H           |
-| CPU-bound  | t_c > 1.14 s             | 60 · C_cpu / (h + C_cpu · t), C_cpu < 50      |
-| Rate-bound | N < X (per minute)       | below N, cycles of one idle delay (see below) |
+| Regime     | When                     | X                                                            |
+| ---------- | ------------------------ | ------------------------------------------------------------ |
+| Hop-bound  | t << h / C (about 20 ms) | towards 60 · 50 / h, about 3,370 per minute with h0 = 0.89 s |
+| Item-bound | h / C << t <= 1.14 s     | about 60 / t, minus the share h / H                          |
+| CPU-bound  | t_c > 1.14 s             | 60 · C_cpu / (h + C_cpu · t), C_cpu < 50                     |
+| Rate-bound | N < X (per minute)       | below N, cycles of one idle delay (see below)                |
 
-h is not a constant: it grows with t. Each measured row carries its own h, and the prediction column is X_cold(W, t) below, computed with the overhead h0 of the t = 0 row.
+h is not a constant: the overhead measured at t = 0 is h0 = 0.89 s, and the overhead of the other points differs from it (see [Measured](#measured)). The prediction column is X_cold(W, t) below, computed with h0.
 
 ### Warm-up from cold defaults
 
@@ -79,7 +83,7 @@ T_cold has the form of the warm run time: n hops of overhead plus W items, whate
 - **t_c <= about 864 ms** (C_2 = 50 at s = 0.74): the warm-up is the bootstrap hop alone, n(W, t) = 1 + ceil((W - 1) / 50), one hop more than a warm start. Every later hop already runs the steady chunk.
 - **t_c > about 864 ms**: chunks grow with the safety until hop 7. At 1,000 ms: 1, 43, 46, 48, 50 (steady from hop 5). At 2,000 ms: 1, 21, 23, 24, 25, 27, 28 (steady from hop 7). The learner reads slightly less CPU per item than the wall time, so a measured chunk can differ by one item from this prediction; the effect on items per minute is under 1 %.
 
-The 1,000 ms and 2,000 ms points end before their chunk reaches the steady size, so their measured rate sits below X. X_cold covers that: it sums the actual trajectory, not the steady chunk. Over an hour or a day of continuous work the warm-up happens once and its share vanishes.
+The 1,000 ms and 2,000 ms points end before their chunk reaches the steady size, so their measured rate sits below X. X_cold covers that: it sums the actual trajectory, not the steady chunk. At t = 0 with h0 = 0.89 s, X_cold / X = 3,307 / 3,367, about 98 %: the bootstrap hop costs one hop in 55. Over an hour or a day of continuous work the warm-up happens once and its share vanishes.
 
 A description is cold when it is created, after `ApexJobManager.resetConsumptionModel`, and after a learner reset (variation reset, floor kill). An idle gap keeps the learned state.
 
@@ -101,11 +105,11 @@ T_rate,cold = (k1 + 2 * k) * h + 2 * (h_e + 60 * d + λ)      k1 = 3, k = 2, d =
 X_rate,cold = 60 * 300 / T_rate,cold
 ```
 
-X_rate,cold counts only two idle delays for 300 items, so it sits above the long-run X_N. Both are given: X_rate,cold is the row's prediction, X_N the steady rate.
+X_rate,cold counts only two idle delays for 300 items, so it sits above the long-run X_N. Both are given: X_rate,cold is the row's prediction, X_N the steady rate. With h0 = 0.89 s, N = 100 and λ = 0.5 s: X_rate,cold = 139.5 and X_N = 95.0 per minute.
 
 `RateBlockedUntil__c` is the last chunk's end + 60 s, ceiled to the second. The idle executor starts at that chunk's end + the rest of its hop and Finalizer + h_e + 60 · d s + λ, so it normally finds the window open. If it starts before `RateBlockedUntil__c`, it runs empty and the cycle takes one more idle delay.
 
-The limiter never exceeds N in any 60 s, and it delivers less than N per minute: once the window fills, the engine waits one idle delay, not until `RateBlockedUntil__c`. An earlier one-run warm pilot at N = 100 delivered 86-95 per minute, as the formula gives. For N close to X the cycle approaches k · H + 60 s, about half of X. With N >= X the window never fills and X applies. This is the formula, not measured for large N.
+The limiter never exceeds N in any 60 s, and it delivers less than N per minute: once the window fills, the engine waits one idle delay, not until `RateBlockedUntil__c`. An earlier one-run warm pilot at N = 100 delivered 86-95 per minute, as the formula gives. For N close to X the cycle approaches k · H + 60 s: at N = 2,500 with h0 = 0.89 s, k = 50 hops of 0.89 s, Θ = 44.5 + 0.89 + 60 + 0.5 = 105.9 s and X_N = 60 · 2,500 / 105.9, about 1,420 per minute, 42 % of X (3,367). With N >= X the window never fills and X applies. This is the formula, not measured for large N.
 
 ### Idle and the idle delay
 
@@ -120,7 +124,35 @@ Each eligible description gets one chunk per hop, in selector order, so H = h + 
 
 ### Daily ceiling
 
-`DailyAsyncApexExecutions` is shared by the org: 250,000, or 200 × user licences when larger. A busy single chain uses E = 86,400 / H executions a day, the share of the ceiling being E / 250,000 on a default org. Other async work in the org shares the same limit.
+`DailyAsyncApexExecutions` is shared by the org: 250,000, or 200 × user licences when larger. A busy single chain uses E = 86,400 / H executions a day, the share of the ceiling being E / 250,000 on a default org. At t = 0 (H = 0.89 s) E = 96,970 a day, 39 % of 250,000; at 100 ms per item (H = 5.80 s) E = 14,899, 6 %. Other async work in the org shares the same limit.
+
+## Measured
+
+Main run, 3 repetitions of each point, from a fresh description at its cold defaults:
+
+Measured on a scratch org, 2026-11-30 UTC · API 68.0 · engine 13ade1a · 3 repetitions per point, median (min-max)
+
+| t (ms) | W    | hops (pred) | per min, median (min-max) | X_cold(W, t) | X steady | max chunk (pred) | end safety (pred) | h (s) | per hour | per day | executions/day |
+| ------ | ---- | ----------- | ------------------------- | ------------ | -------- | ---------------- | ----------------- | ----- | -------- | ------- | -------------- |
+| 0      | 2701 | 54 (55)     | 3366.5 (2956.4-4140.7)    | 3307.0       | 3367.0   | 50 (50)          | 0.98 (0.98)       | 0.89  | 201990   | 4847760 | 96970          |
+| 10     | 1851 | 37 (38)     | 2364.6 (1951.0-2602.0)    | 2120.8       | 2156.7   | 50 (50)          | 0.98 (0.98)       | 1.27  | 141876   | 3405024 | 68085          |
+| 50     | 851  | 17 (18)     | 935.1 (886.5-947.6)       | 871.5        | 884.7    | 50 (50)          | 0.98 (0.98)       | 3.21  | 56106    | 1346544 | 26899          |
+| 100    | 501  | 10 (11)     | 510.9 (507.2-518.3)       | 501.8        | 509.3    | 50 (50)          | 0.98 (0.98)       | 5.80  | 30654    | 735696  | 14899          |
+| 500    | 151  | 4 (4)       | 116.2 (114.5-116.8)       | 114.6        | 115.9    | 50 (50)          | 0.89 (0.89)       | 19.78 | 6972     | 167328  | 4367           |
+| 1000   | 90   | 3 (3)       | 59.0 (58.9-59.4)          | 58.3         | 58.9     | 46 (46)          | 0.84 (0.84)       | 30.51 | 3540     | 84960   | 2832           |
+| 2000   | 45   | 3 (3)       | 29.7 (29.7-29.8)          | 29.1         | 29.5     | 23 (23)          | 0.84 (0.84)       | 30.28 | 1782     | 42768   | 2853           |
+
+In the table, `h (s)` is the median seconds per hop, H = h + C · t, so it equals the overhead h only at t = 0; with the mean chunk W / hops, h = H - (W / hops) · t gives 0.77 s at 10 ms, 0.71 s at 50 ms and 0.79 s at 100 ms. `hops` counts the executors created since the insert minus the wake-up and the idle tail; the engine's own streak, which equals the prediction at every point, is one higher than it at the hop-bound points (54 against 55 at t = 0). X_cold(W, t) falls below the min-max of the 50, 100, 1000 and 2,000 ms rows: it uses h0 = 0.89 s, the t = 0 overhead, whose own repetitions span 0.73-1.02 s per hop, while the overhead computed above for those rows is lower (0.71 s and 0.79 s at 50 and 100 ms, 0.51 s at 1,000 ms and 0.28 s at 2,000 ms), so each hop is shorter than predicted.
+
+Rate-limited run (N = 100, t = 0, W = 300, h0 = 0.89 s), 3 repetitions:
+
+Measured on a scratch org, 2026-11-30 UTC · API 68.0 · engine 13ade1a · 3 repetitions per point, median (min-max)
+
+| t (ms) | N   | W   | executors | per min, median (min-max) | X_rate,cold | X_N  | per hour | per day |
+| ------ | --- | --- | --------- | ------------------------- | ----------- | ---- | -------- | ------- |
+| 0      | 100 | 300 | 10        | 142.3 (142.0-142.7)       | 139.5       | 95.0 | 8538     | 204912  |
+
+The measured 142.3 per minute is above X_rate,cold (139.5) and outside its min-max: the run took 126.5 s against the 129.0 s predicted, which sums nine hops at h0 (7 busy hops and 2 empty ones). X_N (95.0) is the long-run rate, reached only after many cycles. Not measured: several descriptions, outside business hours, production pods.
 
 ## How to rerun
 

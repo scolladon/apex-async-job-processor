@@ -37,7 +37,7 @@ The run ends with a markdown summary, one row per point.
 
 `RESULT` fields: `t` per-item run time in ms; `items` requests inserted; `hops` busy executors (executors created since `T0`, minus the wake-up and the idle tail); `hops_pred` hops predicted on the cold trajectory; `chunk` mean items per hop, warm-up included; `max_chunk` the largest chunk the engine reached; `safety` and `streak` the CPU safety and the success streak at the end; `run_s` seconds from `T0` to the end; `hop_s` seconds per hop; `overhead_s` seconds per hop beyond the items' own run time; `per_min` items per minute.
 
-Summary columns: `W` items; `hops (pred)` median measured hops and the prediction; `per min` median and min-max over the repetitions; `X_cold(W, t)` the cold prediction; `X steady` the steady-state rate; `max chunk (pred)` and `end safety (pred)` the median reached and the prediction; `h (s)` the median overhead per hop; `per hour`, `per day` the median rate scaled; `executions/day` busy hops per day. The cold prediction and the steady rate need a `t = 0` point in the list, or `H0_SECONDS`.
+Summary columns: `W` items; `hops (pred)` median measured hops and the prediction; `per min` median and min-max over the repetitions; `X_cold(W, t)` the cold prediction; `X steady` the steady-state rate; `max chunk (pred)` and `end safety (pred)` the median reached and the prediction; `h (s)` the median seconds per hop, H = h + C · t, so the overhead h only at t = 0; `per hour`, `per day` the median rate scaled; `executions/day` busy hops per day. The cold prediction and the steady rate need a `t = 0` point in the list, or `H0_SECONDS`.
 
 The 1,000 and 2,000 ms points end before their chunk reaches its steady size: the cold prediction covers it.
 
