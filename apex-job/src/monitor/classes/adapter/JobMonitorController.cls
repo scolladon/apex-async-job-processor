@@ -1,5 +1,6 @@
 public with sharing class JobMonitorController {
   private static final List<String> ALIVE_QUEUEABLE_STATUS = new List<String>{ 'Processing', 'Queued', 'Preparing', 'Holding' };
+  private static final List<String> WAITING_QUEUEABLE_STATUS = new List<String>{ 'Queued', 'Preparing', 'Holding' };
   private static final String QUEUEABLE_JOB_TYPE = 'Queueable';
   private static final String SCHEDULED_JOB_TYPE = 'ScheduledApex';
   private static final String JOB_NAME = AsyncApexJobExecutor.class.getName();
@@ -149,13 +150,51 @@ public with sharing class JobMonitorController {
     return spawner.enqueue(0);
   }
 
+  @AuraEnabled
+  public static EngineStopResult stopEngine() {
+    pauseEngine();
+    return new ExecutorAborter().abortWaitingExecutors();
+  }
+
   private static void assertPerm() {
     if (!FeatureManagement.checkPermission(CUSTOM_PERMISSION)) {
       throw new AuthorizationException('Missing permission: ' + CUSTOM_PERMISSION);
     }
   }
 
+  // System.abortJob needs Modify All Data unless it runs without sharing
+  private without sharing class ExecutorAborter {
+    public EngineStopResult abortWaitingExecutors() {
+      final EngineStopResult result = new EngineStopResult();
+      for (AsyncApexJob executor : [
+        SELECT Id, Status
+        FROM AsyncApexJob
+        WHERE Status IN :ALIVE_QUEUEABLE_STATUS AND JobType = :QUEUEABLE_JOB_TYPE AND ApexClass.Name = :JOB_NAME
+        WITH SYSTEM_MODE
+      ]) {
+        if (this.isFinishingItsRun(executor)) {
+          result.runningCount++; // an abort would not stop a Processing executor
+          continue;
+        }
+        System.abortJob(executor.Id);
+        result.abortedCount++;
+      }
+      return result;
+    }
+
+    private Boolean isFinishingItsRun(final AsyncApexJob executor) {
+      return !WAITING_QUEUEABLE_STATUS.contains(executor.Status);
+    }
+  }
+
   public class AuthorizationException extends Exception {
+  }
+
+  public class EngineStopResult {
+    @AuraEnabled
+    public Integer abortedCount = 0;
+    @AuraEnabled
+    public Integer runningCount = 0;
   }
 
   public class EngineStatus {
