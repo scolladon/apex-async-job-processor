@@ -2,7 +2,7 @@
 # Red/green probe: after an external abort of the idle-delay executor, do the Watcher and the
 # idle continuation still restart the engine. Red on main, green on the fix.
 # Usage: abort-signature.sh <org>
-# Exit: 0 all GREEN, 1 any RED, 3 no RED and some INCONCLUSIVE, 2 usage, refused org or failed permission assignment.
+# Exit: 0 all GREEN, 1 any RED, 3 no RED and some INCONCLUSIVE, 2 usage, refused org or a script error.
 set -euo pipefail
 
 readonly RUNS="${RUNS:-3}"
@@ -40,6 +40,16 @@ T_AFTER=""
 STAND_IN_ID=""
 LIVE_AFTER=""
 REASON=""
+
+# A script error must never read as RED (exit 1): it exits 2.
+fail() {
+  echo "$1" >&2
+  exit 2
+}
+
+is_number() {
+  [[ "$1" =~ ^[0-9]+$ ]]
+}
 
 # The CLI output echoes the source too: read the marker from the USER_DEBUG lines only.
 run_apex() {
@@ -83,7 +93,8 @@ if (c.Id == null) {
 }")"
   START_MS="$(field "$out" START)"
   ORIGINAL_ENABLED="$(field "$out" ORIGINAL)"
-  [[ -n "$START_MS" && -n "$ORIGINAL_ENABLED" ]] || { echo "Cannot enable the engine: '${out}'" >&2; exit 1; }
+  is_number "$START_MS" || fail "Cannot enable the engine: '${out}'"
+  [[ "$ORIGINAL_ENABLED" =~ ^(true|false|ABSENT)$ ]] || fail "Cannot enable the engine: '${out}'"
 }
 
 restore_org() {
@@ -108,7 +119,7 @@ on_exit() {
 trap 'on_exit; rm -rf "$WORK"' EXIT
 
 abort_job() {
-  [[ "$1" =~ ^[a-zA-Z0-9]{15,18}$ ]] || { echo "Invalid job id: $1" >&2; exit 1; }
+  [[ "$1" =~ ^[a-zA-Z0-9]{15,18}$ ]] || fail "Invalid job id: $1"
   run_apex "System.abortJob('$1');" >/dev/null
 }
 
@@ -172,7 +183,9 @@ System.debug(LoggingLevel.ERROR, '${MARKER} STANDIN ' + e);")"
   T_BEFORE="$(field "$out" BEFORE)"
   T_AFTER="$(field "$out" AFTER)"
   STAND_IN_ID="$(field "$out" STANDIN)"
-  [[ -n "$T_AFTER" && "$STAND_IN_ID" != "null" ]] || { T_AFTER=""; REASON="the idle-delay signature is still held by an earlier run"; return 1; }
+  is_number "$T_BEFORE" || fail "Cannot read the stand-in enqueue time: '${out}'"
+  is_number "$T_AFTER" || fail "Cannot read the stand-in enqueue time: '${out}'"
+  [[ "$STAND_IN_ID" != "null" ]] || { T_AFTER=""; REASON="the idle-delay signature is still held by an earlier run"; return 1; }
 }
 
 abort_and_check() {
@@ -205,6 +218,7 @@ timing_guard() {
   local out="$1" now
   [[ "$(field "$out" HOLD)" == "HELD" ]] || { REASON="the aborted signature is not held"; return 1; }
   now="$(field "$out" NOW)"
+  is_number "$now" || fail "Cannot read the hold check time: '${out}'"
   ((now < T_BEFORE + DELAY * 60000 - HOLD_MARGIN_SECONDS * 1000)) || { REASON="the hold check ran too close to the end of the hold"; return 1; }
 }
 
@@ -248,7 +262,8 @@ report() {
 }
 
 verdict() {
-  if [[ "$LIVE_AFTER" =~ ^[1-9][0-9]*$ ]]; then
+  is_number "$LIVE_AFTER" || fail "Cannot count the live executors: '${LIVE_AFTER}'"
+  if ((LIVE_AFTER > 0)); then
     report "$1" "$2" GREEN "${LIVE_AFTER} executor(s) alive after the subject"
   else
     report "$1" "$2" RED "no executor alive after the subject"
@@ -257,10 +272,12 @@ verdict() {
 
 # Aborts what the scenario started, then waits out the stand-in's hold so the next one can be enqueued.
 cleanup_scenario() {
-  local remaining_seconds
-  abort_live_executors
+  local remaining_seconds now
+  abort_live_executors || fail "Cannot abort the live executors"
   [[ -n "$T_AFTER" ]] || return 0
-  remaining_seconds=$(((T_AFTER + DELAY * 60000 + HOLD_END_MARGIN_SECONDS * 1000 - $(server_now_ms)) / 1000))
+  now="$(server_now_ms)"
+  is_number "$now" || fail "Cannot read the server time: '${now}'"
+  remaining_seconds=$(((T_AFTER + DELAY * 60000 + HOLD_END_MARGIN_SECONDS * 1000 - now) / 1000))
   ((remaining_seconds <= 0)) || sleep "$remaining_seconds"
 }
 

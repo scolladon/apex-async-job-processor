@@ -91,6 +91,6 @@ One line per scenario: `RUN <n> <A|B> GREEN|RED|INCONCLUSIVE <reason>`.
 | 0 | every scenario of every run is GREEN |
 | 1 | at least one scenario is RED |
 | 3 | no RED, at least one INCONCLUSIVE |
-| 2 | usage, a refused org (not a scratch org) or a failed permission assignment |
+| 2 | usage, a refused org (not a scratch org), a failed permission assignment or any other script error (a CLI call failing, a value read back from the org that is not the expected shape) |
 
 Expected: exit 1 on main (f61feea) and exit 0 on the fix, 3 runs each. Knobs: `RUNS`, `PRECONDITION_WAIT_SECONDS`, `FINALIZER_WAIT_SECONDS`.
