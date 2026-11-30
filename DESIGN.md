@@ -414,7 +414,7 @@ The engine must know whether another executor is still working, and working incl
 
 `JobExecutorServiceImpl.isRunning(id)` is `isHeldByOtherThan(id) || isProcessing(id)`.
 
-**DML reserve and skip**: `LimitServiceImpl` subtracts `ENGINE_RESERVED_DML_STATEMENTS` and `ENGINE_RESERVED_DML_ROWS` (1 each) from the available DML, so chunk sizing leaves room for the lease write. `holdFor` calls `LimitService.hasDmlRoom()` and, when no statement or row is left (a chunk overshot its estimate), skips the write and logs one error naming the job.
+**DML reserve and skip**: `LimitServiceImpl` subtracts `ENGINE_RESERVED_DML_STATEMENTS` and `ENGINE_RESERVED_DML_ROWS` (1 each) from the available DML, so chunk sizing leaves room for the lease write. `holdFor` calls `LimitService.hasDmlRoom()` and, when no statement or row is left (a chunk overshot its estimate), skips the write and logs one error naming the job. `releaseFor` does the same in the Finalizer, where no reserve applies: a trigger fired by the write-back can spend its budget, and a release DML past the limit would throw an uncatchable `LimitException` that rolls back every recorded result (`scripts/probes/finalizer-budget`).
 
 Accepted residuals:
 
@@ -422,7 +422,8 @@ Accepted residuals:
 |---|---|---|---|
 | Rollback, early retry | The Queueable ends in `UNHANDLED_EXCEPTION`; its lease write is rolled back | An executor may start during that Finalizer and re-run the rolled-back chunks | They run again anyway; the rate entry is kept by the write-back |
 | No DML room, one possible duplicate | A chunk overshot its estimate and used the reserved statement or row | The lease is skipped (one error line); an overlapping executor may re-run that Queueable's requests once | Rare: the reserve leaves room in the normal case |
-| Finalizer dies | An uncatchable limit in the Finalizer, nothing re-enqueued | The requests rerun after the grace; the chain restarts at the next Watcher tick | 1 minute lease block, at most 5 minutes chain restart |
+| Finalizer dies | An uncatchable limit in the Finalizer itself, for example a trigger on `JobRequest__c` that spends the whole DML budget during the write-back | Nothing is recorded (no outcome, attempt, kill or learning) and nothing re-enqueued: the requests rerun after the grace with their side effects, at the next Watcher tick, and again on every cycle while the cause stays | 1 minute lease block, at most 5 minutes chain restart; the engine cannot see a failure of its own Finalizer |
+| No DML room at the release | The write-back fits but leaves no statement or row for the release | The release is skipped (one error line); the results are kept and the chain pauses until the lease is stale | The lease grace (1 minute), seen on a scratch org |
 | Finalizer pending longer than the grace | A Finalizer still uncommitted after 1 minute | Treated as dead: a second executor may run | The engine's Finalizer is deterministic and fast |
 | Hold DML throws | `holdFor` fails at the Queueable end (for example a row lock on the config) | One error line naming the job; no lease is written, so an overlapping executor may re-run that Queueable's requests once | Rare; the Queueable's completed chunks are kept instead of being rolled back |
 | Release DML throws | `releaseFor` fails in the Finalizer | One error line; wake-ups and the successor's start are blocked until the lease is stale | Stall at most the grace; nothing lost, the Finalizer still re-enqueues because a continuation ignores its own parent's lease |
