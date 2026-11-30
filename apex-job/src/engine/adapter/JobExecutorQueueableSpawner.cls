@@ -50,10 +50,10 @@ public without sharing class JobExecutorQueueableSpawner implements JobExecutorS
   }
 
   public Id enqueueIdleContinuation(final Id parentJobId) {
-    if (this.cannotEnqueue() || this.executorService().isProcessing(parentJobId) == true) {
+    if (this.cannotEnqueue() || this.executorService().isAlive(parentJobId) == true) {
       return null;
     }
-    return this.submit(this.factory.getConfigService().getEnqueueDelayInMinutes());
+    return this.enqueueWith(this.delayedOptions(this.factory.getConfigService().getEnqueueDelayInMinutes()));
   }
 
   private Id submit(final Integer delayInMinutes) {
