@@ -75,6 +75,11 @@ Husky's `pre-commit` runs `lint-staged`, which invokes `sf code-analyzer run -t 
   scripts/mutation/run.sh --all
   scripts/mutation/run.sh --tests JobMonitorControllerStopTest
   ```
+- Org mode: `MUTATION_ORG=<alias>` runs the plugin against that scratch org instead of a local server (no `aer`, no Apex Mockery clone, no parity copy: the org runs every test, so a gated score has no parity gap). Source, Apex Mockery and the tests must already be deployed. `run.sh` refuses any org that is not a scratch org (exit 2). `--all` works too; `--tests` does not.
+  ```
+  MUTATION_ORG=my-scratch scripts/mutation/run.sh --all
+  ```
+- `SCORE <Class> n/a` means every mutant of the class is disabled by `apex-mutation-testing` comments, so there is nothing to score; it is not a failure.
 - `--all` runs every line of `scripts/mutation/targets.conf` (`<Class> <TestClass[,TestClass...]>`) and exits with the worst status. An optional third column `<from>-<to>` mutates only that line range. `--tests` runs one test class on aer and prints each failing method; use it to name the method behind a baseline refusal.
 - Output: `SCORE <Class> <score>`, `REPORT <path>/index.html`, then one line per surviving mutant: `<File>.cls:<line> [Survived|NoCoverage] <Mutator>: <replacement> | <source line>`. `REFUSED <Class>: <message>` when the baseline fails.
 - Exit codes: 0 run complete (survivors are listed, not a failure), 1 the baseline (or `--tests`) has a failing test on aer, 2 usage, a missing tool or a setup error, 130 interrupted.

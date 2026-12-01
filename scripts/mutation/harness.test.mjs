@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -245,18 +245,24 @@ describe("run.sh", () => {
   });
 
   describe("with stubbed tools", () => {
-    const STUB_AER = ["#!/bin/bash", 'echo "listening on"', "exec sleep 30"].join("\n");
+    const STUB_AER = ["#!/bin/bash", 'echo started >>"$STUB_AER_LOG"', 'echo "listening on"', "exec sleep 30"].join("\n");
     const STUB_SF = [
       "#!/bin/bash",
+      'echo "$*" >>"$STUB_SF_LOG"',
       'case "$*" in',
       '  *"--help"*) exit 0 ;;',
+      '  *"data query"*) echo "$STUB_ORG"; exit 0 ;;',
       '  *"org login"*) exit 0 ;;',
       "esac",
       'while (($#)); do [[ "$1" == "-r" ]] && report="$2"; shift; done',
+      'DEFAULT_PLUGIN_JSON=\'{"status":0,"result":{"score":100}}\'',
       'if [[ -n "${STUB_REPORT:-}" ]]; then mkdir -p "$report" && cp "$STUB_REPORT" "$report/index.html"; fi',
-      'echo \'{"status":0,"result":{"score":100}}\''
+      'echo "${STUB_PLUGIN_JSON:-$DEFAULT_PLUGIN_JSON}"'
     ].join("\n");
     const STUB_GIT = ["#!/bin/bash", "for last; do :; done", 'mkdir -p "$last/force-app/src"'].join("\n");
+
+    const SCRATCH_ORG = JSON.stringify({ result: { records: [{ IsSandbox: true, TrialExpirationDate: "2026-12-31" }] } });
+    const SANDBOX_ORG = JSON.stringify({ result: { records: [{ IsSandbox: true, TrialExpirationDate: null }] } });
 
     const stubbedRun = (extraEnv = {}) => {
       const root = mkdtempSync(path.join(os.tmpdir(), "harness-test-"));
@@ -275,11 +281,15 @@ describe("run.sh", () => {
         AER_PORT: "48787",
         MOCKERY_DIR: "",
         OUT_DIR: "",
+        STUB_SF_LOG: path.join(root, "sf.log"),
+        STUB_AER_LOG: path.join(root, "aer.log"),
         ...extraEnv({ root })
       });
       const leftovers = readdirSync(tmp);
+      const readLog = (name) => (existsSync(path.join(root, name)) ? readFileSync(path.join(root, name), "utf8") : "");
+      const logs = { sf: readLog("sf.log"), aer: readLog("aer.log") };
       rmSync(root, { recursive: true, force: true });
-      return { ...result, leftovers };
+      return { ...result, leftovers, logs };
     };
 
     it("Given a complete run When it exits Then no temporary directory remains", () => {
@@ -300,6 +310,41 @@ describe("run.sh", () => {
       // Assert
       assert.equal(result.status, USAGE_EXIT);
       assert.doesNotMatch(result.stdout, /REFUSED/);
+    });
+
+    it("Given MUTATION_ORG on a scratch org When run Then the plugin targets that org and no aer server starts", () => {
+      // Arrange
+      const sut = stubbedRun;
+      // Act
+      const result = sut(({ root }) => ({ MUTATION_ORG: "my-scratch", STUB_ORG: SCRATCH_ORG, STUB_REPORT: path.join(root, "report.html") }));
+      // Assert
+      assert.equal(result.status, 0);
+      assert.match(result.logs.sf, /apex mutation test run -o my-scratch -c Cls -t ClsTest/);
+      assert.doesNotMatch(result.logs.sf, /login/);
+      assert.equal(result.logs.aer, "");
+      assert.match(result.stdout, /^SCORE Cls 100$/m);
+    });
+
+    it("Given MUTATION_ORG on a non scratch org When run Then it exits 2 before any mutation", () => {
+      // Arrange
+      const sut = stubbedRun;
+      // Act
+      const result = sut(() => ({ MUTATION_ORG: "my-sandbox", STUB_ORG: SANDBOX_ORG }));
+      // Assert
+      assert.equal(result.status, USAGE_EXIT);
+      assert.match(result.stderr, /not a scratch org/);
+      assert.doesNotMatch(result.logs.sf, /mutation test run -o/);
+    });
+
+    it("Given a plugin refusal because every mutant is disabled When run Then the score is n/a and it exits 0", () => {
+      // Arrange
+      const sut = stubbedRun;
+      const message = "All 2 mutation(s) for Cls are disabled by apex-mutation-testing comments";
+      // Act
+      const result = sut(() => ({ STUB_PLUGIN_JSON: JSON.stringify({ status: 1, message }) }));
+      // Assert
+      assert.equal(result.status, 0);
+      assert.match(result.stdout, /^SCORE Cls n\/a$/m);
     });
   });
 });

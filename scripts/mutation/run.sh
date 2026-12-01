@@ -3,6 +3,8 @@
 # Usage: run.sh <Class> <TestClass[,TestClass...]> | run.sh --all | run.sh --tests <TestClass>
 # MUTATION_LINES=<from>-<to> mutates only that line range (a class that does not finish inside one free-plan server);
 # --all reads it from an optional third column of targets.conf.
+# MUTATION_ORG=<alias> runs the plugin against that scratch org instead of a local aer server (no server, login, Apex Mockery or parity copy).
+# A class whose mutants are all disabled by apex-mutation-testing comments scores "n/a".
 # Exit: 0 run complete (survivors are listed, not a failure), 1 the baseline (or --tests) has a failing test on aer,
 #       2 usage, a missing tool or a setup error, 130 interrupted.
 set -euo pipefail
@@ -13,6 +15,7 @@ readonly SERVER_READY_SECONDS="${SERVER_READY_SECONDS:-120}"
 readonly MOCKERY_DIR="${MOCKERY_DIR:-}"
 readonly OUT_DIR="${OUT_DIR:-}"
 readonly MUTATION_LINES="${MUTATION_LINES:-}"
+readonly MUTATION_ORG="${MUTATION_ORG:-}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
@@ -28,7 +31,9 @@ readonly MOCKERY_TAG="v3.0.0"
 readonly MOCKERY_URL="https://github.com/scolladon/apex-mockery.git"
 readonly REFUSAL="Original tests failed! Cannot proceed with mutation testing."
 readonly READY_MARKER="listening on"
+readonly ALL_DISABLED="are disabled by apex-mutation-testing comments"
 readonly USAGE_EXIT=2
+readonly SCRATCH_GUARD="$REPO_ROOT/scripts/probes/finalizer-overlap/scratch-org-guard.sh"
 
 SERVER_PID=""
 SERVER_LOG=""
@@ -45,6 +50,7 @@ Usage: run.sh <Class> <TestClass[,TestClass...]>
        run.sh --tests <TestClass>
 Knobs: AER_PORT (8787), BASELINE_ATTEMPTS (2), SERVER_READY_SECONDS (120), MOCKERY_DIR (clone when unset), OUT_DIR (temp when unset)
        MUTATION_LINES (<from>-<to>: mutate only these lines; --all reads an optional third column of targets.conf)
+       MUTATION_ORG (<alias>: a scratch org to mutate against; no aer server is started)
 USAGE
 }
 
@@ -86,12 +92,21 @@ report_dir() {
   echo "$class-$lines"
 }
 
+org_mode() {
+  [[ -n "$MUTATION_ORG" ]]
+}
+
+target_org() {
+  org_mode && echo "$MUTATION_ORG" || echo "$ORG_ALIAS"
+}
+
 require_tools() {
   local tool
   for tool in aer sf node; do
+    org_mode && [[ "$tool" == aer ]] && continue
     command -v "$tool" >/dev/null 2>&1 || fail "$tool is required on PATH"
   done
-  if [[ -z "$MOCKERY_DIR" ]]; then
+  if ! org_mode && [[ -z "$MOCKERY_DIR" ]]; then
     command -v git >/dev/null 2>&1 || fail "git is required on PATH to clone Apex Mockery (or set MOCKERY_DIR)"
   fi
   sf apex mutation test run --help >/dev/null 2>&1 || fail "the apex-mutation-testing plugin is not installed (sf plugins install apex-mutation-testing@2.0.0)"
@@ -192,7 +207,7 @@ plugin_run() {
   dir="$(report_dir "$class" "$lines")"
   [[ -z "$lines" ]] || range=(-l "$lines")
   mkdir -p "$PROJECT_DIR/$dir" || return 2
-  (cd "$PROJECT_DIR" && sf apex mutation test run -o "$ORG_ALIAS" -c "$class" -t "$tests" -r "$dir" ${range[@]+"${range[@]}"} --json) >"$json" 2>"$json.err" || status=$?
+  (cd "$PROJECT_DIR" && sf apex mutation test run -o "$(target_org)" -c "$class" -t "$tests" -r "$dir" ${range[@]+"${range[@]}"} --json) >"$json" 2>"$json.err" || status=$?
   [[ -s "$json" ]] || { echo "run.sh: the plugin printed nothing (exit $status): $(tail -n 3 "$json.err")" >&2; return 2; }
 }
 
@@ -206,18 +221,32 @@ report_class() {
 
 classify_failure() {
   grep -qF "$REFUSAL" "$1" && return 1
+  grep -qF "$ALL_DISABLED" "$1" && return 3
   cat "$1" >&2
   return 2
 }
 
-attempt_class() {
-  local class="$1" tests="$2" lines="$3" json score
+prepare_target() {
+  org_mode && return 0
   start_server || return 2
   login || { echo "run.sh: cannot log in to the local aer server" >&2; return 2; }
+}
+
+report_not_applicable() {
+  echo "SCORE $(report_name "$1" "$2") n/a"
+}
+
+attempt_class() {
+  local class="$1" tests="$2" lines="$3" json score status=0
+  prepare_target || return 2
   json="$PROJECT_DIR/$(report_dir "$class" "$lines").json"
   plugin_run "$class" "$tests" "$json" "$lines" || return 2
   stop_server
-  score="$(node "$HARNESS" score "$json" 2>"$json.msg")" || { classify_failure "$json.msg"; return $?; }
+  score="$(node "$HARNESS" score "$json" 2>"$json.msg")" || {
+    classify_failure "$json.msg" || status=$?
+    ((status == 3)) && { report_not_applicable "$class" "$lines"; return 0; }
+    return "$status"
+  }
   report_class "$class" "$score" "$lines" || return 2
 }
 
@@ -227,7 +256,7 @@ refusal_message() {
 
 mutate_class() {
   local class="$1" tests="$2" lines="${3:-}" attempt status=0 json
-  served_source "$tests" || fail "cannot build the served source for $tests"
+  org_mode && SERVED_DIR="$REPO_ROOT" || served_source "$tests" || fail "cannot build the served source for $tests"
   prepare_project || fail "cannot prepare the temporary project"
   for ((attempt = 1; attempt <= BASELINE_ATTEMPTS; attempt++)); do
     status=0
@@ -242,6 +271,7 @@ mutate_class() {
 
 run_tests() {
   local test_class="$1" json status=0
+  ! org_mode || fail "--tests runs on a local aer server only; unset MUTATION_ORG"
   SERVED_DIR="$REPO_ROOT"
   prepare_project || fail "cannot prepare the temporary project"
   start_server || return 2
@@ -301,7 +331,13 @@ main() {
   esac
   validate_knobs
   require_tools
-  mockery_src || fail "cannot get Apex Mockery (MOCKERY_DIR must hold force-app/src)"
+  if org_mode; then
+    # shellcheck source-path=SCRIPTDIR source=../probes/finalizer-overlap/scratch-org-guard.sh
+    source "$SCRATCH_GUARD"
+    require_scratch_org "$MUTATION_ORG"
+  else
+    mockery_src || fail "cannot get Apex Mockery (MOCKERY_DIR must hold force-app/src)"
+  fi
   dispatch "$@"
 }
 
