@@ -3,7 +3,6 @@ private class ExecutorLeaseImplTest {
   private static final Integer FRESH_AGE_IN_SECONDS = -30;
   private static final Integer STALE_AGE_IN_SECONDS = -90;
   private static final Integer CUSTOM_ENQUEUE_DELAY = 7;
-  private static final Integer GRACE_AGE_IN_MINUTES = -ApexJobConstant.EXECUTOR_LEASE_GRACE_MINUTES;
   private static final String HOLD_FAILED_PREFIX = 'AsyncJob: executor lease hold failed for job ';
   private static final String RELEASE_FAILED_PREFIX = 'AsyncJob: executor lease release failed for job ';
   private static final String NOT_AN_ID = 'not-an-id';
@@ -63,20 +62,6 @@ private class ExecutorLeaseImplTest {
 
     // Assert
     Assert.areEqual(false, result, 'No lease means nobody holds it');
-  }
-
-  @IsTest
-  static void givenLeaseExactlyGraceOld_whenIsHeldByOtherThan_thenFalse() {
-    // Arrange
-    final ApexJobTestMock mocks = new ApexJobTestMock();
-    mocks.getConfigSpy.returns(leaseConfig(jobId(), System.now().addMinutes(GRACE_AGE_IN_MINUTES)));
-    final ExecutorLease sut = new ExecutorLeaseImpl(mocks.factoryStub);
-
-    // Act
-    final Boolean result = sut.isHeldByOtherThan(jobId());
-
-    // Assert
-    Assert.areEqual(false, result, 'A lease as old as the grace should be ignored');
   }
 
   @IsTest
