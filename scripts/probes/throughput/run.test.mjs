@@ -298,7 +298,7 @@ describe("run.sh", () => {
       const result = sut({ args: ["org"] });
 
       assert.match(result.stdout, /API 66\.0 .* engine [0-9a-f]{7,} /);
-      assert.ok(result.stdout.includes("| 0 | 10 | 2 (2) | 200.0 (200.0-200.0) | 200.0 | 2000.0 | 9 (9) | 0.79 (0.79) | 1.50 | 12000 | 288000 | 57600 |"));
+      assert.ok(result.stdout.includes("| 0 | 10 | 2 (2) | 200.0 (200.0-200.0) | 200.0 | 2000.0 | 9 (9) | 0.79 (0.79) | 1.50 | 1.50 | 12000 | 288000 | 57600 |"));
     });
 
     it("Given a rated run When it ends Then stdout holds the rated row", () => {

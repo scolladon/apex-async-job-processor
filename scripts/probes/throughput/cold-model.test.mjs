@@ -216,6 +216,17 @@ test("Given an unrated run of 10 items over 3 s When the result is formatted The
   assert.equal(result, "RESULT t=0 rep=1 items=10 hops=2 hops_pred=2 chunk=5.0 max_chunk=9 safety=0.79 streak=2 run_s=3.000 hop_s=1.500 overhead_s=1.500 per_min=200.0");
 });
 
+test("Given an executor count one short of the success streak When an unrated result is formatted Then the hops are the streak", () => {
+  // Arrange
+  const sut = formatResult;
+
+  // Act
+  const result = sut({ ...UNRATED_INPUT, executors_total: UNRATED_INPUT.streak + 1 });
+
+  // Assert
+  assert.match(result, / hops=2 /);
+});
+
 test("Given a rated run of 300 items over 130 s When the result is formatted Then the line carries executors and no hop columns", () => {
   // Arrange
   const sut = formatResult;
@@ -252,9 +263,9 @@ const RATED_LINE = formatResult({
 const CONTEXT = { date: "2026-11-30", apiVersion: "68.0", engine: "13ade1a" };
 const HEADER = "Measured on a scratch org, 2026-11-30 UTC \u00b7 API 68.0 \u00b7 engine 13ade1a \u00b7 3 repetitions per point, median (min-max)";
 const UNRATED_TABLE = [
-  "| t (ms) | W | hops (pred) | per min, median (min-max) | X_cold(W, t) | X steady | max chunk (pred) | end safety (pred) | h (s) | per hour | per day | executions/day |",
-  "|---|---|---|---|---|---|---|---|---|---|---|---|",
-  "| 0 | 10 | 2 (2) | 200.0 (187.5-214.3) | 200.0 | 2000.0 | 9 (9) | 0.79 (0.79) | 1.50 | 12000 | 288000 | 57600 |"
+  "| t (ms) | W | hops (pred) | per min, median (min-max) | X_cold(W, t) | X steady | max chunk (pred) | end safety (pred) | H (s) | h (s) | per hour | per day | executions/day |",
+  "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+  "| 0 | 10 | 2 (2) | 200.0 (187.5-214.3) | 200.0 | 2000.0 | 9 (9) | 0.79 (0.79) | 1.50 | 1.50 | 12000 | 288000 | 57600 |"
 ];
 const RATED_TABLE = [
   "| t (ms) | N | W | executors | per min, median (min-max) | X_rate,cold | X_N | per hour | per day |",

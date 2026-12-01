@@ -100,8 +100,6 @@ export const steadyRatePerMinute = (rateBudget, t, hopSeconds) => {
 };
 
 const RESULT_PREFIX = "RESULT";
-// The chain tail adds an empty delay-0 hop and a Queued idle continuation
-const UNRATED_TAIL_EXECUTORS = 2;
 const RATED_TAIL_EXECUTORS = 1;
 
 const runSeconds = (input) => (input.end_ms - input.t0_ms) / MS_PER_SECOND;
@@ -131,7 +129,8 @@ const formatRated = (input) => {
 
 const formatUnrated = (input) => {
   const seconds = runSeconds(input);
-  const hops = input.executors_total - UNRATED_TAIL_EXECUTORS;
+  // The wake-up executor can predate T0, so the executor count misses it; a cold run without failure counts one success per busy hop
+  const hops = input.streak;
   const workSeconds = (input.items * input.t) / MS_PER_SECOND;
   return joinFields({
     t: input.t,
@@ -200,6 +199,7 @@ const UNRATED_TITLES = [
   "X steady",
   "max chunk (pred)",
   "end safety (pred)",
+  "H (s)",
   "h (s)",
   "per hour",
   "per day",
@@ -222,6 +222,7 @@ const unratedRow = (group, h0) => {
     `${Math.round(medianOf(group, "max_chunk"))} (${Math.max(...chunksRun(items, t, 0).chunks)})`,
     `${medianOf(group, "safety").toFixed(2)} (${endSafety(predictedHops).toFixed(2)})`,
     hopSeconds.toFixed(2),
+    medianOf(group, "overhead_s").toFixed(2),
     Math.round(MINUTES_PER_HOUR * perMin),
     Math.round(MINUTES_PER_DAY * perMin),
     Math.round(SECONDS_PER_DAY / hopSeconds)
