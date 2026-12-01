@@ -9,22 +9,7 @@ private class LimitServiceImplTest {
   private static final Integer CPU_TOLERANCE_IN_MS = 20;
   private static final Integer HEAP_HELD = 1000000;
   private static final Integer HEAP_TOLERANCE = 20000;
-  private static final Integer MAX_SPINS = 5000000;
-  private static final String ACCOUNT_NAME = 'Available Account';
   private static final Integer SINGLE_STATEMENT = 1;
-
-  private enum Spending {
-    QUERY,
-    AGGREGATE_QUERY,
-    SOSL_QUERY,
-    QUEUEABLE,
-    FUTURE,
-    CALLOUT,
-    APEX_CURSOR,
-    QUERY_LOCATOR,
-    EMAIL,
-    MOBILE_PUSH
-  }
 
   @IsTest
   static void givenService_whenStartSnapshot_thenSnapshotIsInitialized() {
@@ -112,7 +97,7 @@ private class LimitServiceImplTest {
     // Arrange
     final LimitServiceImpl sut = new LimitServiceImpl();
     Test.startTest();
-    burnCpuUntil(CPU_BURNED_IN_MS);
+    LimitSpender.burnCpuUntil(CPU_BURNED_IN_MS);
 
     // Act
     final LimitsUsage result = sut.getAvailableLimits();
@@ -160,7 +145,7 @@ private class LimitServiceImplTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
     insertAccounts(1);
     Test.startTest();
-    spendUnits(Spending.QUERY);
+    spendUnits(LimitSpender.Spending.QUERY);
 
     // Act
     final LimitsUsage result = sut.getAvailableLimits();
@@ -178,7 +163,7 @@ private class LimitServiceImplTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
     insertAccounts(1);
     Test.startTest();
-    spendUnits(Spending.AGGREGATE_QUERY);
+    spendUnits(LimitSpender.Spending.AGGREGATE_QUERY);
 
     // Act
     final LimitsUsage result = sut.getAvailableLimits();
@@ -194,7 +179,7 @@ private class LimitServiceImplTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
     insertAccounts(1);
     Test.startTest();
-    spendUnits(Spending.SOSL_QUERY);
+    spendUnits(LimitSpender.Spending.SOSL_QUERY);
 
     // Act
     final LimitsUsage result = sut.getAvailableLimits();
@@ -210,7 +195,7 @@ private class LimitServiceImplTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
     insertAccounts(1);
     Test.startTest();
-    spendUnits(Spending.QUERY_LOCATOR);
+    spendUnits(LimitSpender.Spending.QUERY_LOCATOR);
 
     // Act
     final LimitsUsage result = sut.getAvailableLimits();
@@ -226,7 +211,7 @@ private class LimitServiceImplTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
     insertAccounts(1);
     Test.startTest();
-    spendUnits(Spending.APEX_CURSOR);
+    spendUnits(LimitSpender.Spending.APEX_CURSOR);
 
     // Act
     final LimitsUsage result = sut.getAvailableLimits();
@@ -243,7 +228,7 @@ private class LimitServiceImplTest {
     // Arrange
     final LimitServiceImpl sut = new LimitServiceImpl();
     Test.startTest();
-    spendUnits(Spending.QUEUEABLE);
+    spendUnits(LimitSpender.Spending.QUEUEABLE);
 
     // Act
     final LimitsUsage result = sut.getAvailableLimits();
@@ -258,7 +243,7 @@ private class LimitServiceImplTest {
     // Arrange
     final LimitServiceImpl sut = new LimitServiceImpl();
     Test.startTest();
-    spendUnits(Spending.FUTURE);
+    spendUnits(LimitSpender.Spending.FUTURE);
 
     // Act
     final LimitsUsage result = sut.getAvailableLimits();
@@ -272,9 +257,9 @@ private class LimitServiceImplTest {
   static void givenCalloutsSpent_whenGetAvailableLimits_thenCalloutsAreTheLimitMinusTheUsage() {
     // Arrange
     final LimitServiceImpl sut = new LimitServiceImpl();
-    Test.setMock(HttpCalloutMock.class, new CalloutMock());
+    LimitSpender.mockCallouts();
     Test.startTest();
-    spendUnits(Spending.CALLOUT);
+    spendUnits(LimitSpender.Spending.CALLOUT);
 
     // Act
     final LimitsUsage result = sut.getAvailableLimits();
@@ -289,7 +274,7 @@ private class LimitServiceImplTest {
     // Arrange
     final LimitServiceImpl sut = new LimitServiceImpl();
     Test.startTest();
-    spendUnits(Spending.EMAIL);
+    spendUnits(LimitSpender.Spending.EMAIL);
 
     // Act
     final LimitsUsage result = sut.getAvailableLimits();
@@ -304,7 +289,7 @@ private class LimitServiceImplTest {
     // Arrange
     final LimitServiceImpl sut = new LimitServiceImpl();
     Test.startTest();
-    spendUnits(Spending.MOBILE_PUSH);
+    spendUnits(LimitSpender.Spending.MOBILE_PUSH);
 
     // Act
     final LimitsUsage result = sut.getAvailableLimits();
@@ -387,89 +372,14 @@ private class LimitServiceImplTest {
   private static void insertAccounts(final Integer count) {
     final List<Account> accounts = new List<Account>();
     for (Integer i = 0; i < count; i++) {
-      accounts.add(new Account(Name = ACCOUNT_NAME));
+      accounts.add(new Account(Name = LimitSpender.ACCOUNT_NAME));
     }
     insert as user accounts;
   }
 
-  private static void spendUnits(final Spending kind) {
+  private static void spendUnits(final LimitSpender.Spending kind) {
     for (Integer i = 0; i < UNITS_SPENT; i++) {
-      spendOne(kind);
-    }
-  }
-
-  private static void spendOne(final Spending kind) {
-    switch on kind {
-      when QUERY {
-        Assert.areEqual(1, [SELECT Id FROM Account WITH USER_MODE LIMIT 1].size(), 'the account is expected');
-      }
-      when AGGREGATE_QUERY {
-        Assert.areEqual(1, [SELECT Id, (SELECT Id FROM Contacts) FROM Account WITH USER_MODE LIMIT 1].size(), 'the account is expected');
-      }
-      when SOSL_QUERY {
-        Assert.areEqual(1, [FIND :ACCOUNT_NAME IN NAME FIELDS RETURNING Account(Id LIMIT 1) WITH USER_MODE].size(), 'the search result is expected');
-      }
-      when QUEUEABLE {
-        System.enqueueJob(new NoopQueueable());
-      }
-      when FUTURE {
-        FutureCallSpender.spend();
-      }
-      when CALLOUT {
-        Assert.areEqual(200, new Http().send(new HttpRequest()).getStatusCode(), 'the mock answers every callout');
-      }
-      when APEX_CURSOR {
-        Assert.areEqual(1, Database.getCursor('SELECT Id FROM Account').fetch(0, 1).size(), 'the account is expected');
-      }
-      when QUERY_LOCATOR {
-        Assert.isNotNull(Database.getQueryLocator('SELECT Id FROM Account'), 'a locator is expected');
-      }
-      when EMAIL {
-        sendEmail();
-      }
-      when MOBILE_PUSH {
-        pushToUnknownApp();
-      }
-    }
-  }
-
-  private static void sendEmail() {
-    final Messaging.SingleEmailMessage message = new Messaging.SingleEmailMessage();
-    message.setToAddresses(new List<String>{ 'available@example.com' });
-    message.setSubject('available');
-    message.setPlainTextBody('available');
-    Messaging.sendEmail(new List<Messaging.SingleEmailMessage>{ message });
-  }
-
-  // The platform counts the call even though it refuses the unknown connected application.
-  private static void pushToUnknownApp() {
-    final Messaging.PushNotification push = new Messaging.PushNotification();
-    push.setPayload(new Map<String, Object>());
-    try {
-      push.send('unknown', new Set<String>{ UserInfo.getUserId() });
-    } catch (NoAccessException refused) {
-      Assert.isNotNull(refused.getMessage(), 'the platform names why it refuses the application');
-    }
-  }
-
-  private static void burnCpuUntil(final Integer targetInMs) {
-    Integer spins = 0;
-    while (Limits.getCpuTime() < targetInMs && spins < MAX_SPINS) {
-      spins++;
-    }
-  }
-
-  private class NoopQueueable implements Queueable {
-    public void execute(final QueueableContext context) {
-      Assert.isNotNull(context, 'the platform gives a context');
-    }
-  }
-
-  private class CalloutMock implements HttpCalloutMock {
-    public HttpResponse respond(final HttpRequest request) {
-      final HttpResponse response = new HttpResponse();
-      response.setStatusCode(200);
-      return response;
+      LimitSpender.spendOne(kind);
     }
   }
 }

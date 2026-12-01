@@ -3,27 +3,10 @@ private class LimitServiceImplSnapshotTest {
   private static final Integer UNITS_BEFORE_SNAPSHOT = 2;
   private static final Integer UNITS_IN_SNAPSHOT = 3;
   private static final Integer MAX_CALLOUT_TIME_IN_MS = 120000;
-  private static final Integer MIN_CALLOUT_DURATION_IN_MS = 5;
   private static final Integer CPU_BEFORE_SNAPSHOT_IN_MS = 200;
   private static final Integer CPU_IN_SNAPSHOT_IN_MS = 50;
   private static final Integer HEAP_BEFORE_SNAPSHOT = 400000;
   private static final Integer HEAP_IN_SNAPSHOT = 100000;
-  private static final Integer MAX_SPINS = 5000000;
-  private static final String ACCOUNT_NAME = 'Snapshot Account';
-
-  private enum Spending {
-    QUERY,
-    AGGREGATE_QUERY,
-    SOSL_QUERY,
-    DML,
-    QUEUEABLE,
-    FUTURE,
-    CALLOUT,
-    APEX_CURSOR,
-    QUERY_LOCATOR,
-    EMAIL,
-    MOBILE_PUSH
-  }
 
   @IsTest
   static void givenQueriesBeforeSnapshot_whenStopSnapshot_thenQueriesAndQueryRowsAreTheSnapshotDelta() {
@@ -31,7 +14,7 @@ private class LimitServiceImplSnapshotTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
 
     // Act
-    final LimitsUsage result = measure(sut, Spending.QUERY);
+    final LimitsUsage result = measure(sut, LimitSpender.Spending.QUERY);
 
     // Assert
     Assert.areEqual(UNITS_IN_SNAPSHOT, result.queries, 'queries must be the delta of the snapshot');
@@ -44,7 +27,7 @@ private class LimitServiceImplSnapshotTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
 
     // Act
-    final LimitsUsage result = measure(sut, Spending.AGGREGATE_QUERY);
+    final LimitsUsage result = measure(sut, LimitSpender.Spending.AGGREGATE_QUERY);
 
     // Assert
     Assert.areEqual(UNITS_IN_SNAPSHOT, result.aggregateQueries, 'aggregate queries must be the delta of the snapshot');
@@ -56,7 +39,7 @@ private class LimitServiceImplSnapshotTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
 
     // Act
-    final LimitsUsage result = measure(sut, Spending.SOSL_QUERY);
+    final LimitsUsage result = measure(sut, LimitSpender.Spending.SOSL_QUERY);
 
     // Assert
     Assert.areEqual(UNITS_IN_SNAPSHOT, result.soslQueries, 'sosl queries must be the delta of the snapshot');
@@ -68,7 +51,7 @@ private class LimitServiceImplSnapshotTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
 
     // Act
-    final LimitsUsage result = measure(sut, Spending.DML);
+    final LimitsUsage result = measure(sut, LimitSpender.Spending.DML);
 
     // Assert
     Assert.areEqual(UNITS_IN_SNAPSHOT, result.dmlStatements, 'dml statements must be the delta of the snapshot');
@@ -81,7 +64,7 @@ private class LimitServiceImplSnapshotTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
 
     // Act
-    final LimitsUsage result = measure(sut, Spending.QUEUEABLE);
+    final LimitsUsage result = measure(sut, LimitSpender.Spending.QUEUEABLE);
 
     // Assert
     Assert.areEqual(UNITS_IN_SNAPSHOT, result.queueableJobs, 'queueable jobs must be the delta of the snapshot');
@@ -93,7 +76,7 @@ private class LimitServiceImplSnapshotTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
 
     // Act
-    final LimitsUsage result = measure(sut, Spending.FUTURE);
+    final LimitsUsage result = measure(sut, LimitSpender.Spending.FUTURE);
 
     // Assert
     Assert.areEqual(UNITS_IN_SNAPSHOT, result.futureCalls, 'future calls must be the delta of the snapshot');
@@ -105,7 +88,7 @@ private class LimitServiceImplSnapshotTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
 
     // Act
-    final LimitsUsage result = measure(sut, Spending.APEX_CURSOR);
+    final LimitsUsage result = measure(sut, LimitSpender.Spending.APEX_CURSOR);
 
     // Assert
     Assert.areEqual(UNITS_IN_SNAPSHOT, result.apexCursorRows, 'apex cursor rows must be the delta of the snapshot');
@@ -118,7 +101,7 @@ private class LimitServiceImplSnapshotTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
 
     // Act
-    final LimitsUsage result = measure(sut, Spending.QUERY_LOCATOR);
+    final LimitsUsage result = measure(sut, LimitSpender.Spending.QUERY_LOCATOR);
 
     // Assert
     Assert.areEqual(UNITS_IN_SNAPSHOT, result.queryLocatorRows, 'query locator rows must be the delta of the snapshot');
@@ -130,7 +113,7 @@ private class LimitServiceImplSnapshotTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
 
     // Act
-    final LimitsUsage result = measure(sut, Spending.EMAIL);
+    final LimitsUsage result = measure(sut, LimitSpender.Spending.EMAIL);
 
     // Assert
     Assert.areEqual(UNITS_IN_SNAPSHOT, result.emailInvocations, 'email invocations must be the delta of the snapshot');
@@ -142,7 +125,7 @@ private class LimitServiceImplSnapshotTest {
     final LimitServiceImpl sut = new LimitServiceImpl();
 
     // Act
-    final LimitsUsage result = measure(sut, Spending.MOBILE_PUSH);
+    final LimitsUsage result = measure(sut, LimitSpender.Spending.MOBILE_PUSH);
 
     // Assert
     Assert.areEqual(UNITS_IN_SNAPSHOT, result.mobilePushApexCalls, 'mobile push calls must be the delta of the snapshot');
@@ -155,12 +138,12 @@ private class LimitServiceImplSnapshotTest {
     final Long windowStart = System.currentTimeMillis();
 
     // Act
-    final LimitsUsage result = measure(sut, Spending.CALLOUT);
+    final LimitsUsage result = measure(sut, LimitSpender.Spending.CALLOUT);
     final Long window = System.currentTimeMillis() - windowStart;
 
     // Assert
     Assert.areEqual(UNITS_IN_SNAPSHOT, result.callout, 'callouts must be the delta of the snapshot');
-    Assert.isTrue(result.calloutTime >= MIN_CALLOUT_DURATION_IN_MS - 1, 'callout time must cover the wait inside the snapshot: ' + result.calloutTime);
+    Assert.isTrue(result.calloutTime >= LimitSpender.MIN_CALLOUT_DURATION_IN_MS - 1, 'callout time must cover the wait inside the snapshot: ' + result.calloutTime);
     Assert.isTrue(result.calloutTime <= window, 'callout time must not exceed the window around the snapshot: ' + result.calloutTime + ' > ' + window);
   }
 
@@ -168,7 +151,7 @@ private class LimitServiceImplSnapshotTest {
   static void givenCalloutSnapshot_whenGetAvailableLimits_thenCalloutTimeIsTheBudgetMinusTheConsumedTime() {
     // Arrange
     final LimitServiceImpl sut = new LimitServiceImpl();
-    final LimitsUsage consumed = measure(sut, Spending.CALLOUT);
+    final LimitsUsage consumed = measure(sut, LimitSpender.Spending.CALLOUT);
 
     // Act
     final LimitsUsage result = sut.getAvailableLimits();
@@ -194,12 +177,12 @@ private class LimitServiceImplSnapshotTest {
     // Arrange
     final LimitServiceImpl sut = new LimitServiceImpl();
     Test.startTest();
-    burnCpuUntil(CPU_BEFORE_SNAPSHOT_IN_MS);
+    LimitSpender.burnCpuUntil(CPU_BEFORE_SNAPSHOT_IN_MS);
     final Integer windowStart = Limits.getCpuTime();
 
     // Act
     sut.startSnapshot();
-    burnCpuUntil(Limits.getCpuTime() + CPU_IN_SNAPSHOT_IN_MS);
+    LimitSpender.burnCpuUntil(Limits.getCpuTime() + CPU_IN_SNAPSHOT_IN_MS);
     final LimitsUsage result = sut.stopSnapshot();
     final Integer window = Limits.getCpuTime() - windowStart;
 
@@ -228,7 +211,7 @@ private class LimitServiceImplSnapshotTest {
     Assert.isTrue(result.heapSize <= window, 'heap size must not exceed the window around the snapshot: ' + result.heapSize + ' > ' + window);
   }
 
-  private static LimitsUsage measure(final LimitServiceImpl sut, final Spending kind) {
+  private static LimitsUsage measure(final LimitServiceImpl sut, final LimitSpender.Spending kind) {
     insertAccountUnlessCallout(kind);
     Test.startTest();
     spend(kind, UNITS_BEFORE_SNAPSHOT);
@@ -238,107 +221,21 @@ private class LimitServiceImplSnapshotTest {
   }
 
   // A callout is refused once DML is pending in the transaction.
-  private static void insertAccountUnlessCallout(final Spending kind) {
-    if (kind != Spending.CALLOUT) {
-      insert as user new Account(Name = ACCOUNT_NAME);
+  private static void insertAccountUnlessCallout(final LimitSpender.Spending kind) {
+    if (kind != LimitSpender.Spending.CALLOUT) {
+      insert as user new Account(Name = LimitSpender.ACCOUNT_NAME);
     }
   }
 
-  private static void spend(final Spending kind, final Integer units) {
-    if (kind == Spending.CALLOUT) {
-      Test.setMock(HttpCalloutMock.class, new CalloutMock());
+  private static void spend(final LimitSpender.Spending kind, final Integer units) {
+    if (kind == LimitSpender.Spending.CALLOUT) {
+      LimitSpender.mockCallouts();
     }
     for (Integer i = 0; i < units; i++) {
-      spendOne(kind);
+      LimitSpender.spendOne(kind);
     }
-    if (kind == Spending.CALLOUT) {
-      waitForClockToAdvance();
-    }
-  }
-
-  private static void spendOne(final Spending kind) {
-    switch on kind {
-      when QUERY {
-        Assert.areEqual(1, [SELECT Id FROM Account WITH USER_MODE LIMIT 1].size(), 'the account is expected');
-      }
-      when AGGREGATE_QUERY {
-        Assert.areEqual(1, [SELECT Id, (SELECT Id FROM Contacts) FROM Account WITH USER_MODE LIMIT 1].size(), 'the account is expected');
-      }
-      when SOSL_QUERY {
-        Assert.areEqual(1, [FIND :ACCOUNT_NAME IN NAME FIELDS RETURNING Account(Id LIMIT 1) WITH USER_MODE].size(), 'the search result is expected');
-      }
-      when DML {
-        insert as user new Account(Name = ACCOUNT_NAME);
-      }
-      when QUEUEABLE {
-        System.enqueueJob(new NoopQueueable());
-      }
-      when FUTURE {
-        FutureCallSpender.spend();
-      }
-      when CALLOUT {
-        Assert.areEqual(200, new Http().send(new HttpRequest()).getStatusCode(), 'the mock answers every callout');
-      }
-      when APEX_CURSOR {
-        Assert.areEqual(1, Database.getCursor('SELECT Id FROM Account').fetch(0, 1).size(), 'the account is expected');
-      }
-      when QUERY_LOCATOR {
-        Assert.isNotNull(Database.getQueryLocator('SELECT Id FROM Account'), 'a locator is expected');
-      }
-      when EMAIL {
-        sendEmail();
-      }
-      when MOBILE_PUSH {
-        pushToUnknownApp();
-      }
-    }
-  }
-
-  private static void sendEmail() {
-    final Messaging.SingleEmailMessage message = new Messaging.SingleEmailMessage();
-    message.setToAddresses(new List<String>{ 'snapshot@example.com' });
-    message.setSubject('snapshot');
-    message.setPlainTextBody('snapshot');
-    Messaging.sendEmail(new List<Messaging.SingleEmailMessage>{ message });
-  }
-
-  // The platform counts the call even though it refuses the unknown connected application.
-  private static void pushToUnknownApp() {
-    final Messaging.PushNotification push = new Messaging.PushNotification();
-    push.setPayload(new Map<String, Object>());
-    try {
-      push.send('unknown', new Set<String>{ UserInfo.getUserId() });
-    } catch (NoAccessException refused) {
-      Assert.isNotNull(refused.getMessage(), 'the platform names why it refuses the application');
-    }
-  }
-
-  private static void burnCpuUntil(final Integer targetInMs) {
-    Integer spins = 0;
-    while (Limits.getCpuTime() < targetInMs && spins < MAX_SPINS) {
-      spins++;
-    }
-  }
-
-  private static void waitForClockToAdvance() {
-    final Long startedAt = System.currentTimeMillis();
-    Integer spins = 0;
-    while (System.currentTimeMillis() - startedAt < MIN_CALLOUT_DURATION_IN_MS && spins < MAX_SPINS) {
-      spins++;
-    }
-  }
-
-  private class NoopQueueable implements Queueable {
-    public void execute(final QueueableContext context) {
-      Assert.isNotNull(context, 'the platform gives a context');
-    }
-  }
-
-  private class CalloutMock implements HttpCalloutMock {
-    public HttpResponse respond(final HttpRequest request) {
-      final HttpResponse response = new HttpResponse();
-      response.setStatusCode(200);
-      return response;
+    if (kind == LimitSpender.Spending.CALLOUT) {
+      LimitSpender.waitForClockToAdvance();
     }
   }
 }
