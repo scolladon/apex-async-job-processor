@@ -5,7 +5,7 @@
 # --all reads it from an optional third column of targets.conf.
 # MUTATION_ORG=<alias> runs the plugin against that scratch org instead of a local aer server (no server, login, Apex Mockery or parity copy).
 # A class whose mutants are all disabled by apex-mutation-testing comments scores "n/a".
-# Exit: 0 run complete (survivors are listed, not a failure), 1 the baseline (or --tests) has a failing test on aer,
+# Exit: 0 run complete (survivors are listed, not a failure), 1 the baseline (or --tests) has a failing test on aer or on the MUTATION_ORG org,
 #       2 usage, a missing tool or a setup error, 130 interrupted.
 set -euo pipefail
 
@@ -109,7 +109,7 @@ require_tools() {
   if ! org_mode && [[ -z "$MOCKERY_DIR" ]]; then
     command -v git >/dev/null 2>&1 || fail "git is required on PATH to clone Apex Mockery (or set MOCKERY_DIR)"
   fi
-  sf apex mutation test run --help >/dev/null 2>&1 || fail "the apex-mutation-testing plugin is not installed (sf plugins install apex-mutation-testing@2.0.0)"
+  sf apex mutation test run --help >/dev/null 2>&1 || fail "the apex-mutation-testing plugin is not installed (sf plugins install apex-mutation-testing@2.1.0)"
 }
 
 mockery_src() {
