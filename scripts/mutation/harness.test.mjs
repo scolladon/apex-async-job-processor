@@ -254,7 +254,9 @@ describe("run.sh", () => {
       '  *"data query"*) echo "$STUB_ORG"; exit 0 ;;',
       '  *"org login"*) exit 0 ;;',
       "esac",
-      'while (($#)); do [[ "$1" == "-r" ]] && report="$2"; shift; done',
+      'while (($#)); do [[ "$1" == "-c" ]] && class="$2"; [[ "$1" == "-r" ]] && report="$2"; shift; done',
+      'per_class="STUB_PLUGIN_JSON_$(echo "$class" | tr a-z A-Z)"',
+      'STUB_PLUGIN_JSON="${!per_class:-${STUB_PLUGIN_JSON:-}}"',
       'DEFAULT_PLUGIN_JSON=\'{"status":0,"result":{"score":100}}\'',
       'if [[ -n "${STUB_REPORT:-}" ]]; then mkdir -p "$report" && cp "$STUB_REPORT" "$report/index.html"; fi',
       'echo "${STUB_PLUGIN_JSON:-$DEFAULT_PLUGIN_JSON}"'
@@ -264,7 +266,7 @@ describe("run.sh", () => {
     const SCRATCH_ORG = JSON.stringify({ result: { records: [{ IsSandbox: true, TrialExpirationDate: "2026-12-31" }] } });
     const SANDBOX_ORG = JSON.stringify({ result: { records: [{ IsSandbox: true, TrialExpirationDate: null }] } });
 
-    const stubbedRun = (extraEnv = {}) => {
+    const stubbedRun = (extraEnv = {}, args = ["Cls", "ClsTest"]) => {
       const root = mkdtempSync(path.join(os.tmpdir(), "harness-test-"));
       const bin = path.join(root, "bin");
       const tmp = path.join(root, "tmp");
@@ -275,7 +277,7 @@ describe("run.sh", () => {
         chmodSync(path.join(bin, name), 0o755);
       }
       writeFileSync(path.join(root, "report.html"), htmlOf(REPORT));
-      const result = run(RUN_SH, ["Cls", "ClsTest"], {
+      const result = run(RUN_SH, args, {
         PATH: `${bin}:${process.env.PATH}`,
         TMPDIR: tmp,
         AER_PORT: "48787",
@@ -345,6 +347,93 @@ describe("run.sh", () => {
       // Assert
       assert.equal(result.status, 0);
       assert.match(result.stdout, /^SCORE Cls n\/a$/m);
+    });
+
+    it("Given MUTATION_GROUPING=1 When run Then the plugin receives --mutation-grouping", () => {
+      // Arrange
+      const sut = stubbedRun;
+      // Act
+      const result = sut(({ root }) => ({ MUTATION_GROUPING: "1", MUTATION_ORG: "my-scratch", STUB_ORG: SCRATCH_ORG, STUB_REPORT: path.join(root, "report.html") }));
+      // Assert
+      assert.equal(result.status, 0);
+      assert.match(result.logs.sf, /apex mutation test run .*--mutation-grouping/);
+    });
+
+    it("Given no MUTATION_GROUPING When run Then the plugin does not receive --mutation-grouping", () => {
+      // Arrange
+      const sut = stubbedRun;
+      // Act
+      const result = sut(({ root }) => ({ MUTATION_ORG: "my-scratch", STUB_ORG: SCRATCH_ORG, STUB_REPORT: path.join(root, "report.html") }));
+      // Assert
+      assert.doesNotMatch(result.logs.sf, /--mutation-grouping/);
+    });
+
+    it("Given a bad MUTATION_GROUPING When run Then it exits 2 naming the knob", () => {
+      // Arrange
+      const sut = stubbedRun;
+      // Act
+      const result = sut(() => ({ MUTATION_GROUPING: "yes" }));
+      // Assert
+      assert.equal(result.status, USAGE_EXIT);
+      assert.match(result.stderr, /MUTATION_GROUPING/);
+    });
+
+    describe("with --all", () => {
+      const allRun = (targets, extraEnv) =>
+        stubbedRun(
+          ({ root }) => {
+            writeFileSync(path.join(root, "targets.conf"), targets);
+            return { MUTATION_TARGETS: path.join(root, "targets.conf"), MUTATION_ORG: "my-scratch", STUB_ORG: SCRATCH_ORG, ...extraEnv({ root }) };
+          },
+          ["--all"]
+        );
+
+      it("Given an unknown plugin error on the first target When --all runs Then it prints FAILED, continues and exits 2", () => {
+        // Arrange
+        const sut = allRun;
+        const unknown = JSON.stringify({ status: 1, message: "An unknown exception occurred." });
+        // Act
+        const result = sut("First FirstTest\nSecond SecondTest\n", ({ root }) => ({ STUB_PLUGIN_JSON_FIRST: unknown, STUB_REPORT: path.join(root, "report.html") }));
+        // Assert
+        assert.equal(result.status, USAGE_EXIT);
+        assert.match(result.stdout, /^FAILED First: An unknown exception occurred\.$/m);
+        assert.match(result.stdout, /^SCORE Second 100$/m);
+        assert.doesNotMatch(result.stdout, /^SCORE First/m);
+      });
+
+      it("Given a refusal and a failure When --all runs Then the failure wins and the exit is 2", () => {
+        // Arrange
+        const sut = allRun;
+        const refusal = JSON.stringify({ status: 1, message: REFUSAL });
+        const unknown = JSON.stringify({ status: 1, message: "boom" });
+        // Act
+        const result = sut("First FirstTest\nSecond SecondTest\n", () => ({ STUB_PLUGIN_JSON_FIRST: refusal, STUB_PLUGIN_JSON_SECOND: unknown }));
+        // Assert
+        assert.equal(result.status, USAGE_EXIT);
+        assert.match(result.stdout, /^REFUSED First: /m);
+        assert.match(result.stdout, /^FAILED Second: boom$/m);
+      });
+
+      it("Given MUTATION_TARGETS When --all runs Then only that file's targets are mutated", () => {
+        // Arrange
+        const sut = allRun;
+        // Act
+        const result = sut("Only OnlyTest\n", ({ root }) => ({ STUB_REPORT: path.join(root, "report.html") }));
+        // Assert
+        assert.equal(result.status, 0);
+        assert.match(result.stdout, /^SCORE Only 100$/m);
+        assert.doesNotMatch(result.logs.sf, /-c ChunkSizeLimit /);
+      });
+
+      it("Given a MUTATION_TARGETS file that does not exist When --all runs Then it exits 2 naming the knob", () => {
+        // Arrange
+        const sut = stubbedRun;
+        // Act
+        const result = sut(() => ({ MUTATION_TARGETS: "/nonexistent/targets.conf" }), ["--all"]);
+        // Assert
+        assert.equal(result.status, USAGE_EXIT);
+        assert.match(result.stderr, /MUTATION_TARGETS/);
+      });
     });
   });
 });

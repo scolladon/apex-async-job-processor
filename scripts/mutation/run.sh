@@ -5,8 +5,11 @@
 # --all reads it from an optional third column of targets.conf.
 # MUTATION_ORG=<alias> runs the plugin against that scratch org instead of a local aer server (no server, login, Apex Mockery or parity copy).
 # A class whose mutants are all disabled by apex-mutation-testing comments scores "n/a".
+# MUTATION_GROUPING=1 passes --mutation-grouping to the plugin: one async test run per group of mutants with disjoint covering tests instead of one per mutant.
+# MUTATION_TARGETS=<file> makes --all read that file instead of scripts/mutation/targets.conf.
+# Every target ends with one status line: SCORE <label> <n|n/a>, REFUSED <label>: <msg> or FAILED <label>: <msg>.
 # Exit: 0 run complete (survivors are listed, not a failure), 1 the baseline (or --tests) has a failing test on aer or on the MUTATION_ORG org,
-#       2 usage, a missing tool or a setup error, 130 interrupted.
+#       2 usage, a missing tool, a setup error or a FAILED target (2 wins over 1 under --all), 130 interrupted.
 set -euo pipefail
 
 readonly AER_PORT="${AER_PORT:-8787}"
@@ -16,13 +19,14 @@ readonly MOCKERY_DIR="${MOCKERY_DIR:-}"
 readonly OUT_DIR="${OUT_DIR:-}"
 readonly MUTATION_LINES="${MUTATION_LINES:-}"
 readonly MUTATION_ORG="${MUTATION_ORG:-}"
+readonly MUTATION_GROUPING="${MUTATION_GROUPING:-}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 readonly HERE REPO_ROOT
 readonly HARNESS="$HERE/harness.mjs"
 readonly PARITY_CONF="$HERE/parity-gaps.conf"
-readonly TARGETS_CONF="$HERE/targets.conf"
+readonly TARGETS_CONF="${MUTATION_TARGETS:-$HERE/targets.conf}"
 readonly SEED_TOKEN='00D000000000000!local'
 readonly ORG_ALIAS="aer-local"
 readonly API_VERSION="68.0"
@@ -40,6 +44,7 @@ SERVER_LOG=""
 SERVED_DIR=""
 MOCKERY_SRC=""
 PROJECT_DIR=""
+FAILURE_REASON=""
 TEMP_DIRS=()
 MADE_DIR=""
 
@@ -51,6 +56,8 @@ Usage: run.sh <Class> <TestClass[,TestClass...]>
 Knobs: AER_PORT (8787), BASELINE_ATTEMPTS (2), SERVER_READY_SECONDS (120), MOCKERY_DIR (clone when unset), OUT_DIR (temp when unset)
        MUTATION_LINES (<from>-<to>: mutate only these lines; --all reads an optional third column of targets.conf)
        MUTATION_ORG (<alias>: a scratch org to mutate against; no aer server is started)
+       MUTATION_GROUPING (1: pass --mutation-grouping to the plugin)
+       MUTATION_TARGETS (<file>: the targets file --all reads instead of targets.conf)
 USAGE
 }
 
@@ -201,14 +208,20 @@ prepare_project() {
   printf '{"packageDirectories":[{"path":"force-app","default":true}],"sourceApiVersion":"%s"}\n' "$API_VERSION" >"$PROJECT_DIR/sfdx-project.json"
 }
 
+# Records why a target failed so mutate_class can print it on the target's FAILED line.
+fail_with() {
+  FAILURE_REASON="$(printf '%s' "$*" | tr '\n' ' ')"
+}
+
 plugin_run() {
   local class="$1" tests="$2" json="$3" lines="$4" status=0 dir
-  local range=()
+  local range=() grouping=()
   dir="$(report_dir "$class" "$lines")"
   [[ -z "$lines" ]] || range=(-l "$lines")
+  [[ -z "$MUTATION_GROUPING" ]] || grouping=(--mutation-grouping)
   mkdir -p "$PROJECT_DIR/$dir" || return 2
-  (cd "$PROJECT_DIR" && sf apex mutation test run -o "$(target_org)" -c "$class" -t "$tests" -r "$dir" ${range[@]+"${range[@]}"} --json) >"$json" 2>"$json.err" || status=$?
-  [[ -s "$json" ]] || { echo "run.sh: the plugin printed nothing (exit $status): $(tail -n 3 "$json.err")" >&2; return 2; }
+  (cd "$PROJECT_DIR" && sf apex mutation test run -o "$(target_org)" -c "$class" -t "$tests" -r "$dir" ${range[@]+"${range[@]}"} ${grouping[@]+"${grouping[@]}"} --json) >"$json" 2>"$json.err" || status=$?
+  [[ -s "$json" ]] || { fail_with "the plugin printed nothing (exit $status): $(tail -n 3 "$json.err")"; return 2; }
 }
 
 report_class() {
@@ -222,14 +235,14 @@ report_class() {
 classify_failure() {
   grep -qF "$REFUSAL" "$1" && return 1
   grep -qF "$ALL_DISABLED" "$1" && return 3
-  cat "$1" >&2
+  fail_with "$(cat "$1")"
   return 2
 }
 
 prepare_target() {
   org_mode && return 0
   start_server || return 2
-  login || { echo "run.sh: cannot log in to the local aer server" >&2; return 2; }
+  login || { fail_with "cannot log in to the local aer server"; return 2; }
 }
 
 report_not_applicable() {
@@ -247,11 +260,17 @@ attempt_class() {
     ((status == 3)) && { report_not_applicable "$class" "$lines"; return 0; }
     return "$status"
   }
-  report_class "$class" "$score" "$lines" || return 2
+  report_class "$class" "$score" "$lines" || { fail_with "cannot read the mutation report"; return 2; }
 }
 
 refusal_message() {
   cat "$1.msg"
+}
+
+report_failure() {
+  local class="$1" lines="$2" status="$3"
+  ((status == USAGE_EXIT)) || return 0
+  echo "FAILED $(report_name "$class" "$lines"): ${FAILURE_REASON:-exit code $status}"
 }
 
 mutate_class() {
@@ -260,9 +279,10 @@ mutate_class() {
   prepare_project || fail "cannot prepare the temporary project"
   for ((attempt = 1; attempt <= BASELINE_ATTEMPTS; attempt++)); do
     status=0
+    FAILURE_REASON=""
     attempt_class "$class" "$tests" "$lines" || status=$?
     stop_server
-    ((status == 1)) || return "$status"
+    ((status == 1)) || { report_failure "$class" "$lines" "$status"; return "$status"; }
   done
   json="$PROJECT_DIR/$(report_dir "$class" "$lines").json"
   echo "REFUSED $(report_name "$class" "$lines"): $(refusal_message "$json")"
@@ -297,7 +317,7 @@ run_all() {
     [[ -z "$class" || "$class" == \#* ]] && continue
     status=0
     if [[ -n "$lines" ]] && ! is_line_range "$lines"; then
-      echo "run.sh: targets.conf line for $class has a bad range: $lines" >&2
+      echo "FAILED $class: bad line range $lines in $TARGETS_CONF"
       ((USAGE_EXIT > worst)) && worst=$USAGE_EXIT
       continue
     fi
@@ -311,6 +331,8 @@ validate_knobs() {
   is_positive_integer "$AER_PORT" || fail "AER_PORT must be a positive integer"
   is_positive_integer "$BASELINE_ATTEMPTS" || fail "BASELINE_ATTEMPTS must be a positive integer"
   is_positive_integer "$SERVER_READY_SECONDS" || fail "SERVER_READY_SECONDS must be a positive integer"
+  [[ -z "$MUTATION_GROUPING" || "$MUTATION_GROUPING" == 1 ]] || fail "MUTATION_GROUPING must be empty or 1"
+  [[ -f "$TARGETS_CONF" ]] || fail "MUTATION_TARGETS must be an existing file"
   [[ -z "$MUTATION_LINES" ]] || is_line_range "$MUTATION_LINES" || fail "MUTATION_LINES must be <from>-<to> with 1 <= from <= to"
 }
 
