@@ -5,6 +5,7 @@ private class ConsumptionModelTest {
   private static final Decimal EXPECTED_HEAP_SIZE_FLOOR_BYTES = 4096;
   private static final Decimal EXPECTED_CALLOUT_TIME_FLOOR_MS = 5;
   private static final Decimal THRESHOLD = 0.3;
+  private static final Decimal RELATIVE_THRESHOLD = 0.1;
   private static final String CPU_TIME_DIMENSION = 'cpuTime';
   private static final String HEAP_SIZE_DIMENSION = 'heapSize';
   private static final String CALLOUT_TIME_DIMENSION = 'calloutTime';
@@ -74,6 +75,30 @@ private class ConsumptionModelTest {
 
     // Assert
     Assert.isFalse(result, 'A deviation equal to the floor is not significant');
+  }
+
+  @IsTest
+  static void givenDeviationJustAboveRelativeThreshold_whenIsSignificantVariation_thenTrue() {
+    // Arrange
+    final ConsumptionModel sut = cpuTimeModel();
+
+    // Act
+    final Boolean result = sut.isSignificantVariation(110.05, 100, RELATIVE_THRESHOLD);
+
+    // Assert
+    Assert.isTrue(result, 'A deviation just above the relative threshold is significant');
+  }
+
+  @IsTest
+  static void givenDeviationJustBelowRelativeThreshold_whenIsSignificantVariation_thenFalse() {
+    // Arrange
+    final ConsumptionModel sut = cpuTimeModel();
+
+    // Act
+    final Boolean result = sut.isSignificantVariation(109.95, 100, RELATIVE_THRESHOLD);
+
+    // Assert
+    Assert.isFalse(result, 'A deviation just below the relative threshold is not significant');
   }
 
   private static ConsumptionModel cpuTimeModel() {

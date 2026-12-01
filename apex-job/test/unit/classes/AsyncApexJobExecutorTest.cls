@@ -56,6 +56,7 @@ private class AsyncApexJobExecutorTest {
     Expect.that(mocks.recordJobExecutionSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.isSystemEnabledSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.errorSpy).hasNotBeenCalled();
+    Expect.that(mocks.debugSpy).hasBeenCalledWith('Enqueued AsyncApexJobExecutor.execute() again: idle continuation');
   }
 
   @IsTest
@@ -90,6 +91,7 @@ private class AsyncApexJobExecutorTest {
     // Assert
     Expect.that(mocks.recordJobExecutionSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.errorSpy).hasBeenCalled();
+    Expect.that(mocks.debugSpy).hasBeenCalledWith('AsyncJob: Error while recording job execution');
     Expect.that(mocks.enqueueIdleContinuationSpy).hasBeenCalledTimes(1);
     Expect.that(mocks.isSystemEnabledSpy).hasBeenCalledTimes(1);
   }
@@ -240,12 +242,7 @@ private class AsyncApexJobExecutorTest {
     final MethodSpy executeChunkSpy = jobExecutableMock.spyOn('executeChunk');
     executeChunkSpy.returns(jobExecutedMock.stub);
 
-    final Mock jobCandidateMock = Mock.forType(JobCandidate.class);
-    jobCandidateMock.spyOn('getExecutableChunk').returns((JobExecutable) jobExecutableMock.stub);
-
-    mocks.getJobCandidatesSpy.returnsOnce(new List<JobCandidate>{ (JobCandidate) jobCandidateMock.stub });
-    mocks.getJobCandidatesSpy.returns(new List<JobCandidate>());
-    mocks.isSystemEnabledSpy.returns(true);
+    queueSingleCandidateYielding(mocks, (JobExecutable) jobExecutableMock.stub);
 
     final AsyncApexJobExecutor sut = new AsyncApexJobExecutor(mocks.factoryStub);
 
@@ -271,12 +268,7 @@ private class AsyncApexJobExecutorTest {
     final MethodSpy executeChunkSpy = jobExecutableMock.spyOn('executeChunk');
     executeChunkSpy.returns(jobExecutedMock.stub);
 
-    final Mock jobCandidateMock = Mock.forType(JobCandidate.class);
-    jobCandidateMock.spyOn('getExecutableChunk').returns(null);
-
-    mocks.getJobCandidatesSpy.returnsOnce(new List<JobCandidate>{ (JobCandidate) jobCandidateMock.stub });
-    mocks.getJobCandidatesSpy.returns(new List<JobCandidate>());
-    mocks.isSystemEnabledSpy.returns(true);
+    queueSingleCandidateYielding(mocks, null);
 
     final AsyncApexJobExecutor sut = new AsyncApexJobExecutor(mocks.factoryStub);
 
@@ -329,6 +321,7 @@ private class AsyncApexJobExecutorTest {
     // Assert — exactly one KILLED record synthesized.
     Assert.areEqual(1, sut.jobExecutionResults.size(), 'Finalizer must append exactly one KILLED record when the in-flight chunk is not already recorded');
     Assert.areEqual(ApexJobStatus.KILLED, sut.jobExecutionResults[0].jobExecutionResult.status, 'The synthesized record status must be KILLED');
+    Assert.areEqual('Killed', sut.jobExecutionResults[0].jobExecutionResult.error.message, 'The synthesized record carries the killing exception message');
   }
 
   @IsTest
@@ -382,22 +375,15 @@ private class AsyncApexJobExecutorTest {
   static void givenSeveralCompletedChunksAndNullPointer_whenFinalizerRunsWithUnhandledException_thenRollsBackAllButTailAndKillsTail() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
-    mocks.isSystemEnabledSpy.returns(true);
-    final AsyncApexJobExecutor sut = new AsyncApexJobExecutor(mocks.factoryStub);
     final JobExecutable chunkA = buildExecutable(mocks);
     final JobExecutable chunkB = buildExecutable(mocks);
-    sut.jobExecutionResults.add(new JobExecuted(mocks.factoryStub, chunkA, buildCompletedResult(ApexJobStatus.SUCCESS)));
-    sut.jobExecutionResults.add(new JobExecuted(mocks.factoryStub, chunkB, buildCompletedResult(ApexJobStatus.SUCCESS)));
+    final AsyncApexJobExecutor sut = executorWithCompletedChunks(mocks, new List<JobExecutable>{ chunkA, chunkB });
 
     // Act
     sut.execute(new KilledFinalizerContext());
 
     // Assert
-    final List<JobExecuted> recorded = recordedEntries(mocks);
-    Assert.areEqual(2, recorded.size(), 'The rolled back chunk and the killed tail must be recorded');
-    assertRolledBack(stagedRequestOf(recorded[0]));
-    Assert.areEqual(ApexJobStatus.KILLED, recorded[1].jobExecutionResult.status, 'The tail must be KILLED');
-    Assert.isTrue(recorded[1].executable === chunkB, 'The killed entry must carry the tail chunk');
+    assertFirstRolledBackAndTailKilled(mocks, chunkB);
     Expect.that(mocks.enqueueContinuationSpy).hasBeenCalledTimes(1);
   }
 
@@ -405,23 +391,16 @@ private class AsyncApexJobExecutorTest {
   static void givenSeveralCompletedChunksAndPointerOnTail_whenFinalizerRunsWithUnhandledException_thenRollsBackAllButTailAndKillsTail() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
-    mocks.isSystemEnabledSpy.returns(true);
-    final AsyncApexJobExecutor sut = new AsyncApexJobExecutor(mocks.factoryStub);
     final JobExecutable chunkA = buildExecutable(mocks);
     final JobExecutable chunkB = buildExecutable(mocks);
-    sut.jobExecutionResults.add(new JobExecuted(mocks.factoryStub, chunkA, buildCompletedResult(ApexJobStatus.SUCCESS)));
-    sut.jobExecutionResults.add(new JobExecuted(mocks.factoryStub, chunkB, buildCompletedResult(ApexJobStatus.SUCCESS)));
+    final AsyncApexJobExecutor sut = executorWithCompletedChunks(mocks, new List<JobExecutable>{ chunkA, chunkB });
     sut.lastExecutableJob = chunkB;
 
     // Act
     sut.execute(new KilledFinalizerContext());
 
     // Assert
-    final List<JobExecuted> recorded = recordedEntries(mocks);
-    Assert.areEqual(2, recorded.size(), 'The rolled back chunk and the killed tail must be recorded');
-    assertRolledBack(stagedRequestOf(recorded[0]));
-    Assert.areEqual(ApexJobStatus.KILLED, recorded[1].jobExecutionResult.status, 'The tail must be KILLED');
-    Assert.isTrue(recorded[1].executable === chunkB, 'The killed entry must carry the tail chunk');
+    assertFirstRolledBackAndTailKilled(mocks, chunkB);
     Expect.that(mocks.enqueueContinuationSpy).hasBeenCalledTimes(1);
   }
 
@@ -429,12 +408,9 @@ private class AsyncApexJobExecutorTest {
   static void givenCompletedChunksAndChunkInFlight_whenFinalizerRunsWithUnhandledException_thenLogsOneErrorPerRolledBackChunk() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
-    mocks.isSystemEnabledSpy.returns(true);
-    final AsyncApexJobExecutor sut = new AsyncApexJobExecutor(mocks.factoryStub);
     final JobExecutable chunkA = buildExecutable(mocks);
     final JobExecutable chunkB = buildExecutable(mocks);
-    sut.jobExecutionResults.add(new JobExecuted(mocks.factoryStub, chunkA, buildCompletedResult(ApexJobStatus.SUCCESS)));
-    sut.jobExecutionResults.add(new JobExecuted(mocks.factoryStub, chunkB, buildCompletedResult(ApexJobStatus.SUCCESS)));
+    final AsyncApexJobExecutor sut = executorWithCompletedChunks(mocks, new List<JobExecutable>{ chunkA, chunkB });
     sut.lastExecutableJob = buildExecutable(mocks);
 
     // Act
@@ -613,6 +589,31 @@ private class AsyncApexJobExecutorTest {
     Assert.isTrue(line.contains(chunk.jobRequests[0].JobDescription__r.Name), line);
     Assert.isTrue(line.contains(String.valueOf(chunk.jobRequests[0].Id)), line);
     Assert.isTrue(line.contains(String.valueOf(FAILED_JOB_ID)), line);
+  }
+
+  private static AsyncApexJobExecutor executorWithCompletedChunks(final ApexJobTestMock mocks, final List<JobExecutable> chunks) {
+    mocks.isSystemEnabledSpy.returns(true);
+    final AsyncApexJobExecutor executor = new AsyncApexJobExecutor(mocks.factoryStub);
+    for (JobExecutable chunk : chunks) {
+      executor.jobExecutionResults.add(new JobExecuted(mocks.factoryStub, chunk, buildCompletedResult(ApexJobStatus.SUCCESS)));
+    }
+    return executor;
+  }
+
+  private static void assertFirstRolledBackAndTailKilled(final ApexJobTestMock mocks, final JobExecutable tail) {
+    final List<JobExecuted> recorded = recordedEntries(mocks);
+    Assert.areEqual(2, recorded.size(), 'The rolled back chunk and the killed tail must be recorded');
+    assertRolledBack(stagedRequestOf(recorded[0]));
+    Assert.areEqual(ApexJobStatus.KILLED, recorded[1].jobExecutionResult.status, 'The tail must be KILLED');
+    Assert.isTrue(recorded[1].executable === tail, 'The killed entry must carry the tail chunk');
+  }
+
+  private static void queueSingleCandidateYielding(final ApexJobTestMock mocks, final JobExecutable chunk) {
+    final Mock jobCandidateMock = Mock.forType(JobCandidate.class);
+    jobCandidateMock.spyOn('getExecutableChunk').returns(chunk);
+    mocks.getJobCandidatesSpy.returnsOnce(new List<JobCandidate>{ (JobCandidate) jobCandidateMock.stub });
+    mocks.getJobCandidatesSpy.returns(new List<JobCandidate>());
+    mocks.isSystemEnabledSpy.returns(true);
   }
 
   private static JobExecutable buildExecutable(final ApexJobTestMock mocks) {

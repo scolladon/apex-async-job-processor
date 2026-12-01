@@ -1,5 +1,7 @@
 @IsTest
 private class JobExecutableTest {
+  private static List<Object> receivedArguments;
+
   @IsTest
   static void givenExecuteChunk_whenJobSucceeds_thenReturnsJobExecutedWithSuccess() {
     // Arrange
@@ -47,56 +49,28 @@ private class JobExecutableTest {
   static void givenExecuteChunk_whenJobFails_thenReturnsJobExecutedWithFailure() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
-
-    final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription()
-      .withId(TestDataFactory.generateUniqueFakeId(JobDescription__c.SObjectType))
-      .withName('FailingTestApexJob')
-      .withProcessorName('JobExecutableTest.FailingTestApexJob')
-      .build();
-    final JobRequest__c jobRequest = ApexJobTestFixture.aJobRequest().withName('Test').build();
-    jobRequest.JobDescription__r = jobDescription;
-    final List<JobRequest__c> jobRequests = new List<JobRequest__c>{ jobRequest };
-    final JobExecutable sut = new JobExecutable(mocks.factoryStub, jobRequests);
-    Assert.isFalse(ApexJobTransactionContext.getInstance().hasExecutedJobs, 'Should not have executed jobs');
+    final JobExecutable sut = executableRunning('FailingTestApexJob', 'JobExecutableTest.FailingTestApexJob', mocks);
 
     // Act
     final JobExecuted result = sut.executeChunk();
 
     // Assert
     Assert.areEqual(ApexJobStatus.FAILURE, result.jobExecutionResult.status, 'Should return JobExecuted');
-    Assert.areEqual(jobDescription, result.jobDescription, 'JobExecuted should have same job description');
-    Assert.areEqual(jobRequests, result.jobRequests, 'JobExecuted should have same job requests');
-    Expect.that(mocks.startSnapshotSpy).hasBeenCalledTimes(1);
-    Expect.that(mocks.stopSnapshotSpy).hasBeenCalledTimes(1);
-    Assert.isTrue(ApexJobTransactionContext.getInstance().hasExecutedJobs, 'Should have executed jobs');
+    assertExecutedOnceFor(sut, result, mocks);
   }
 
   @IsTest
   static void givenExecuteChunk_whenJobThrows_thenReturnsJobExecutedWithException() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
-
-    final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription()
-      .withId(TestDataFactory.generateUniqueFakeId(JobDescription__c.SObjectType))
-      .withName('ThrowingTestApexJob')
-      .withProcessorName('JobExecutableTest.ThrowingTestApexJob')
-      .build();
-    final JobRequest__c jobRequest = ApexJobTestFixture.aJobRequest().withName('Test').build();
-    jobRequest.JobDescription__r = jobDescription;
-    final List<JobRequest__c> jobRequests = new List<JobRequest__c>{ jobRequest };
-    final JobExecutable sut = new JobExecutable(mocks.factoryStub, jobRequests);
-    Assert.isFalse(ApexJobTransactionContext.getInstance().hasExecutedJobs, 'Should not have executed jobs');
+    final JobExecutable sut = executableRunning('ThrowingTestApexJob', 'JobExecutableTest.ThrowingTestApexJob', mocks);
 
     // Act
     final JobExecuted result = sut.executeChunk();
 
     // Assert
     Assert.areEqual(ApexJobStatus.FAILURE, result.jobExecutionResult.status, 'Should return JobExecuted');
-    Assert.areEqual(jobDescription, result.jobDescription, 'JobExecuted should have same job description');
-    Assert.areEqual(jobRequests, result.jobRequests, 'JobExecuted should have same job requests');
-    Expect.that(mocks.startSnapshotSpy).hasBeenCalledTimes(1);
-    Expect.that(mocks.stopSnapshotSpy).hasBeenCalledTimes(1);
-    Assert.isTrue(ApexJobTransactionContext.getInstance().hasExecutedJobs, 'Should have executed jobs');
+    assertExecutedOnceFor(sut, result, mocks);
   }
 
   @IsTest
@@ -124,6 +98,27 @@ private class JobExecutableTest {
     }
   }
 
+  private static JobExecutable executableRunning(final String name, final String processorName, final ApexJobTestMock mocks) {
+    final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription()
+      .withId(TestDataFactory.generateUniqueFakeId(JobDescription__c.SObjectType))
+      .withName(name)
+      .withProcessorName(processorName)
+      .build();
+    final JobRequest__c jobRequest = ApexJobTestFixture.aJobRequest().withName('Test').build();
+    jobRequest.JobDescription__r = jobDescription;
+    final JobExecutable executable = new JobExecutable(mocks.factoryStub, new List<JobRequest__c>{ jobRequest });
+    Assert.isFalse(ApexJobTransactionContext.getInstance().hasExecutedJobs, 'Should not have executed jobs');
+    return executable;
+  }
+
+  private static void assertExecutedOnceFor(final JobExecutable executable, final JobExecuted result, final ApexJobTestMock mocks) {
+    Assert.areEqual(executable.jobDescription, result.jobDescription, 'JobExecuted should have same job description');
+    Assert.areEqual(executable.jobRequests, result.jobRequests, 'JobExecuted should have same job requests');
+    Expect.that(mocks.startSnapshotSpy).hasBeenCalledTimes(1);
+    Expect.that(mocks.stopSnapshotSpy).hasBeenCalledTimes(1);
+    Assert.isTrue(ApexJobTransactionContext.getInstance().hasExecutedJobs, 'Should have executed jobs');
+  }
+
   // Test ApexJob implementations
   public class TestApexJob implements ApexJob {
     public ApexJobResult execute(ApexJobContext context) {
@@ -140,6 +135,13 @@ private class JobExecutableTest {
   public class ThrowingTestApexJob implements ApexJob {
     public ApexJobResult execute(ApexJobContext context) {
       throw new TestException('Test exception');
+    }
+  }
+
+  public class ArgumentRecordingTestApexJob implements ApexJob {
+    public ApexJobResult execute(ApexJobContext context) {
+      JobExecutableTest.receivedArguments = context.arguments;
+      return new ApexJobResult(ApexJobStatus.SUCCESS);
     }
   }
 
@@ -246,5 +248,25 @@ private class JobExecutableTest {
     Assert.isNotNull(endTime, 'End time should be set after execution');
     Assert.isTrue(endTime.getTime() >= selectionTime.getTime(), 'End should be >= selection');
     Assert.isTrue(endTime.getTime() >= beforeEnd, 'End should be after test start');
+  }
+
+  @IsTest
+  static void givenValidArguments_whenExecuteChunk_thenProcessorReceivesThem() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    final JobRequest__c request = ApexJobTestFixture.aJobRequest().withName('valid').withArgument('{"ok":true}').build();
+    request.Id = TestDataFactory.generateUniqueFakeId(JobRequest__c.SObjectType);
+    request.JobDescription__r = ApexJobTestFixture.aJobDescription().withProcessorName('JobExecutableTest.ArgumentRecordingTestApexJob').build();
+    final JobRequestArgumentParser.ParseResult parsed = new JobRequestArgumentParser.ParseResult();
+    parsed.validArguments.add(new Map<String, Object>{ 'ok' => true });
+    mocks.parseSpy.returns(parsed);
+    final JobExecutable sut = new JobExecutable(mocks.factoryStub, new List<JobRequest__c>{ request });
+
+    // Act
+    final JobExecuted result = sut.executeChunk();
+
+    // Assert
+    Assert.areEqual(ApexJobStatus.SUCCESS, result.jobExecutionResult.status, 'The processor ran with a context');
+    Assert.areEqual(parsed.validArguments, receivedArguments, 'The processor receives the parsed valid arguments');
   }
 }
