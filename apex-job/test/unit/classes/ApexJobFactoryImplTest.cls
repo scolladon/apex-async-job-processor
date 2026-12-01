@@ -316,6 +316,19 @@ private class ApexJobFactoryImplTest {
   }
 
   @IsTest
+  static void givenFactoryImpl_whenGetArgumentParserCalledTwice_thenReturnsSameInstance() {
+    // Arrange
+    ApexJobFactory sut = new ApexJobFactoryImpl();
+
+    // Act
+    final JobRequestArgumentParser first = sut.getArgumentParser();
+    final JobRequestArgumentParser second = new ApexJobFactoryImpl().getArgumentParser();
+
+    // Assert
+    Assert.isTrue(first === second, 'ArgumentParser should return the same singleton instance');
+  }
+
+  @IsTest
   static void givenFactoryImpl_whenGetConsumptionLearner_thenReturnsConsumptionLearnerImpl() {
     // Arrange
     ApexJobFactory sut = new ApexJobFactoryImpl();
