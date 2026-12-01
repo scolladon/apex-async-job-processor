@@ -55,6 +55,7 @@ public class SlidingRateWindow {
     for (Entry entry : this.entries) {
       length += entry.length();
     }
+    // apex-mutation-testing disable next-line BoundaryCondition: at exactly the maximum length the merge loop does not run, so the text is unchanged
     if (length <= LOG_MAX_LENGTH) {
       return this.entries;
     }
@@ -153,12 +154,16 @@ public class SlidingRateWindow {
 
     public Integer compareTo(final Object other) {
       final Long otherEnd = ((Entry) other).endMs;
+      // apex-mutation-testing disable next-line BoundaryCondition: equivalent on the current platform sort: differs only on a tie, which carries no order contract
       if (this.endMs < otherEnd) {
+        // apex-mutation-testing disable next-line EmptyReturn: equivalent on the current platform sort: a smaller end compared as a tie keeps the same order
         return -1;
       }
+      // apex-mutation-testing disable next-line BoundaryCondition: equivalent on the current platform sort: differs only on a tie, which carries no order contract
       if (this.endMs > otherEnd) {
         return 1;
       }
+      // apex-mutation-testing disable next-line InlineConstant: equivalent on the current platform sort: the tie result is not read as an order
       return 0;
     }
   }

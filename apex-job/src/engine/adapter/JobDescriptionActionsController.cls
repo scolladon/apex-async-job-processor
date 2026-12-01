@@ -2,6 +2,7 @@ public with sharing class JobDescriptionActionsController {
   @AuraEnabled
   public static void resetConsumptionModel(final Id recordId) {
     if (recordId == null) {
+      // apex-mutation-testing disable next-line InlineConstant: AuraHandledException.getMessage() ignores the constructor message
       throw new AuraHandledException('recordId is required');
     }
 

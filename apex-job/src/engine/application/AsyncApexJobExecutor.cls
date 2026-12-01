@@ -145,9 +145,11 @@ public without sharing class AsyncApexJobExecutor implements Finalizer, Queueabl
     if (this.lastExecutableJob == null) {
       return false;
     }
+    // apex-mutation-testing disable next-line RemoveConditionals: both branches return the same pointer
     if (this.jobExecutionResults.isEmpty()) {
       return true;
     }
+    // apex-mutation-testing disable next-line TrueReturn: a not-in-flight chunk and the last completed chunk are the same pointer
     return this.lastCompletedChunk() !== this.lastExecutableJob;
   }
 

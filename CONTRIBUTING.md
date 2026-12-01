@@ -68,7 +68,7 @@ Husky's `pre-commit` runs `lint-staged`, which invokes `sf code-analyzer run -t 
 
 ## Local mutation testing
 `scripts/mutation/run.sh` mutates one production class with the `apex-mutation-testing` plugin against a local `aer` server, with no org involved. It lists the mutants your tests do not kill. A local score is indicative; a gated score comes from running the plugin against an org.
-- Prerequisites: `aer` on PATH (`aer --version`; measured with v1.6.28 on the free plan), `sf plugins install apex-mutation-testing@2.0.0`, node 22, and network access for the Apex Mockery clone (or `MOCKERY_DIR`).
+- Prerequisites: `aer` on PATH (`aer --version`; measured with v1.6.28 on the free plan), `sf plugins install apex-mutation-testing@2.1.0`, node 22, and network access for the Apex Mockery clone (or `MOCKERY_DIR`).
 - Run one class, all targets, or one test class:
   ```
   scripts/mutation/run.sh JobExecutorServiceImpl JobExecutorServiceImplTest
@@ -82,6 +82,7 @@ Husky's `pre-commit` runs `lint-staged`, which invokes `sf code-analyzer run -t 
 - The plugin refuses to mutate when any method of the listed test classes fails on aer. A method aer cannot run goes in `scripts/mutation/parity-gaps.conf` (`<TestClass>.<method>  # reason`); `run.sh` strips its `@IsTest` in a temporary copy, never in the worktree. The mutants only that method kills are proved by hand-applying the mutant to a throwaway scratch org and running the test there.
 - The aer free plan stops a server after 5 minutes: `run.sh` starts one server per class, so a class must finish inside it. Run classes one at a time in the foreground.
 - `run.sh` writes the `aer-local` alias to your `sf` configuration. It only talks to `127.0.0.1`: never point it at a real org.
+- A survivor that no test can kill goes in the source as `// apex-mutation-testing disable next-line <Mutator[,Mutator]>: <reason>` on the line before it; the plugin then reports it `Ignored` and leaves it out of the score. Use it only for an equivalent mutant (the replacement behaves like the original) or one unreachable from a test, and always give the reason. It applies to every mutant of that mutator on that line, so never use it where a killable or already killed mutant of the same mutator sits on the line, and never to hide a gap a test could close.
 
 ## Architecture Notes
 - Limits calculations live in `LimitServiceImpl` and are mapped onto the simple DTO `LimitsUsage`.

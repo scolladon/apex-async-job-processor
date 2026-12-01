@@ -27,6 +27,7 @@ public without sharing class JobRepositoryImpl implements JobRepository {
 
   private static List<Id> extractDescriptionIds(final List<JobExecuted> executedJobs) {
     if (executedJobs.isEmpty()) {
+      // apex-mutation-testing disable next-line EmptyReturn: the replacement equals the original empty list
       return new List<Id>();
     }
     final List<Id> jobDescriptionIds = new List<Id>();
