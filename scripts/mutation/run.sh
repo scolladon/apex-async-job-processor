@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Local mutation testing: mutates one engine class on a local aer server with apex-mutation-testing.
 # Usage: run.sh <Class> <TestClass[,TestClass...]> | run.sh --all | run.sh --tests <TestClass>
+# MUTATION_LINES=<from>-<to> mutates only that line range (a class that does not finish inside one free-plan server);
+# --all reads it from an optional third column of targets.conf.
 # Exit: 0 run complete (survivors are listed, not a failure), 1 the baseline (or --tests) has a failing test on aer,
 #       2 usage, a missing tool or a setup error, 130 interrupted.
 set -euo pipefail
@@ -10,6 +12,7 @@ readonly BASELINE_ATTEMPTS="${BASELINE_ATTEMPTS:-2}"
 readonly SERVER_READY_SECONDS="${SERVER_READY_SECONDS:-120}"
 readonly MOCKERY_DIR="${MOCKERY_DIR:-}"
 readonly OUT_DIR="${OUT_DIR:-}"
+readonly MUTATION_LINES="${MUTATION_LINES:-}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
@@ -40,6 +43,7 @@ Usage: run.sh <Class> <TestClass[,TestClass...]>
        run.sh --all
        run.sh --tests <TestClass>
 Knobs: AER_PORT (8787), BASELINE_ATTEMPTS (2), SERVER_READY_SECONDS (120), MOCKERY_DIR (clone when unset), OUT_DIR (temp when unset)
+       MUTATION_LINES (<from>-<to>: mutate only these lines; --all reads an optional third column of targets.conf)
 USAGE
 }
 
@@ -64,6 +68,22 @@ on_exit() {
 
 is_positive_integer() {
   [[ "$1" =~ ^[1-9][0-9]*$ ]]
+}
+
+is_line_range() {
+  [[ "$1" =~ ^([1-9][0-9]*)-([1-9][0-9]*)$ ]] && ((BASH_REMATCH[1] <= BASH_REMATCH[2]))
+}
+
+report_name() {
+  local class="$1" lines="$2"
+  [[ -z "$lines" ]] && { echo "$class"; return; }
+  echo "$class:$lines"
+}
+
+report_dir() {
+  local class="$1" lines="$2"
+  [[ -z "$lines" ]] && { echo "$class"; return; }
+  echo "$class-$lines"
 }
 
 require_tools() {
@@ -165,17 +185,21 @@ prepare_project() {
 }
 
 plugin_run() {
-  local class="$1" tests="$2" json="$3" status=0
-  mkdir -p "$PROJECT_DIR/$class" || return 2
-  (cd "$PROJECT_DIR" && sf apex mutation test run -o "$ORG_ALIAS" -c "$class" -t "$tests" -r "$class" --json) >"$json" 2>"$json.err" || status=$?
+  local class="$1" tests="$2" json="$3" lines="$4" status=0 dir
+  local range=()
+  dir="$(report_dir "$class" "$lines")"
+  [[ -z "$lines" ]] || range=(-l "$lines")
+  mkdir -p "$PROJECT_DIR/$dir" || return 2
+  (cd "$PROJECT_DIR" && sf apex mutation test run -o "$ORG_ALIAS" -c "$class" -t "$tests" -r "$dir" ${range[@]+"${range[@]}"} --json) >"$json" 2>"$json.err" || status=$?
   [[ -s "$json" ]] || { echo "run.sh: the plugin printed nothing (exit $status): $(tail -n 3 "$json.err")" >&2; return 2; }
 }
 
 report_class() {
-  local class="$1" score="$2"
-  echo "SCORE $class $score"
-  echo "REPORT $PROJECT_DIR/$class/index.html"
-  node "$HARNESS" survivors "$PROJECT_DIR/$class/index.html"
+  local class="$1" score="$2" lines="$3" dir
+  dir="$(report_dir "$class" "$lines")"
+  echo "SCORE $(report_name "$class" "$lines") $score"
+  echo "REPORT $PROJECT_DIR/$dir/index.html"
+  node "$HARNESS" survivors "$PROJECT_DIR/$dir/index.html"
 }
 
 classify_failure() {
@@ -185,14 +209,14 @@ classify_failure() {
 }
 
 attempt_class() {
-  local class="$1" tests="$2" json score
+  local class="$1" tests="$2" lines="$3" json score
   start_server || return 2
   login || { echo "run.sh: cannot log in to the local aer server" >&2; return 2; }
-  json="$PROJECT_DIR/$class.json"
-  plugin_run "$class" "$tests" "$json" || return 2
+  json="$PROJECT_DIR/$(report_dir "$class" "$lines").json"
+  plugin_run "$class" "$tests" "$json" "$lines" || return 2
   stop_server
   score="$(node "$HARNESS" score "$json" 2>"$json.msg")" || { classify_failure "$json.msg"; return $?; }
-  report_class "$class" "$score"
+  report_class "$class" "$score" "$lines"
 }
 
 refusal_message() {
@@ -200,16 +224,17 @@ refusal_message() {
 }
 
 mutate_class() {
-  local class="$1" tests="$2" attempt status=0
+  local class="$1" tests="$2" lines="${3:-}" attempt status=0 json
   served_source "$tests" || fail "cannot build the served source for $tests"
   prepare_project || fail "cannot prepare the temporary project"
   for ((attempt = 1; attempt <= BASELINE_ATTEMPTS; attempt++)); do
     status=0
-    attempt_class "$class" "$tests" || status=$?
+    attempt_class "$class" "$tests" "$lines" || status=$?
     stop_server
     ((status == 1)) || return "$status"
   done
-  echo "REFUSED $class: $(refusal_message "$PROJECT_DIR/$class.json")"
+  json="$PROJECT_DIR/$(report_dir "$class" "$lines").json"
+  echo "REFUSED $(report_name "$class" "$lines"): $(refusal_message "$json")"
   return 1
 }
 
@@ -235,11 +260,16 @@ report_failures() {
 }
 
 run_all() {
-  local class tests status worst=0
-  while read -r class tests; do
+  local class tests lines status worst=0
+  while read -r class tests lines; do
     [[ -z "$class" || "$class" == \#* ]] && continue
     status=0
-    mutate_class "$class" "$tests" || status=$?
+    if [[ -n "$lines" ]] && ! is_line_range "$lines"; then
+      echo "run.sh: targets.conf line for $class has a bad range: $lines" >&2
+      ((USAGE_EXIT > worst)) && worst=$USAGE_EXIT
+      continue
+    fi
+    mutate_class "$class" "$tests" "$lines" || status=$?
     ((status > worst)) && worst=$status
   done <"$TARGETS_CONF"
   return "$worst"
@@ -249,13 +279,14 @@ validate_knobs() {
   is_positive_integer "$AER_PORT" || fail "AER_PORT must be a positive integer"
   is_positive_integer "$BASELINE_ATTEMPTS" || fail "BASELINE_ATTEMPTS must be a positive integer"
   is_positive_integer "$SERVER_READY_SECONDS" || fail "SERVER_READY_SECONDS must be a positive integer"
+  [[ -z "$MUTATION_LINES" ]] || is_line_range "$MUTATION_LINES" || fail "MUTATION_LINES must be <from>-<to> with 1 <= from <= to"
 }
 
 dispatch() {
   case "${1:-}" in
     --all) run_all ;;
     --tests) run_tests "$2" ;;
-    *) mutate_class "$1" "$2" ;;
+    *) mutate_class "$1" "$2" "$MUTATION_LINES" ;;
   esac
 }
 

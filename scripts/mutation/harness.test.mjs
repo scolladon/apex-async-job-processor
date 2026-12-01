@@ -211,6 +211,26 @@ describe("run.sh", () => {
     assert.match(result.stderr, /AER_PORT/);
   });
 
+  it("Given a non numeric MUTATION_LINES When run Then it exits 2 naming the knob", () => {
+    // Arrange
+    const sut = RUN_SH;
+    // Act
+    const result = run(sut, ["Cls", "ClsTest"], { MUTATION_LINES: "abc" });
+    // Assert
+    assert.equal(result.status, USAGE_EXIT);
+    assert.match(result.stderr, /MUTATION_LINES/);
+  });
+
+  it("Given a reversed MUTATION_LINES range When run Then it exits 2 naming the knob", () => {
+    // Arrange
+    const sut = RUN_SH;
+    // Act
+    const result = run(sut, ["Cls", "ClsTest"], { MUTATION_LINES: "9-3" });
+    // Assert
+    assert.equal(result.status, USAGE_EXIT);
+    assert.match(result.stderr, /MUTATION_LINES/);
+  });
+
   it("Given a PATH without aer When run Then it exits 2 naming aer", () => {
     // Arrange
     const sut = RUN_SH;
