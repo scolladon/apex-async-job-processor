@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -240,5 +242,64 @@ describe("run.sh", () => {
     // Assert
     assert.equal(result.status, USAGE_EXIT);
     assert.match(result.stderr, /aer/);
+  });
+
+  describe("with stubbed tools", () => {
+    const STUB_AER = ["#!/bin/bash", 'echo "listening on"', "exec sleep 30"].join("\n");
+    const STUB_SF = [
+      "#!/bin/bash",
+      'case "$*" in',
+      '  *"--help"*) exit 0 ;;',
+      '  *"org login"*) exit 0 ;;',
+      "esac",
+      'while (($#)); do [[ "$1" == "-r" ]] && report="$2"; shift; done',
+      'if [[ -n "${STUB_REPORT:-}" ]]; then mkdir -p "$report" && cp "$STUB_REPORT" "$report/index.html"; fi',
+      'echo \'{"status":0,"result":{"score":100}}\''
+    ].join("\n");
+    const STUB_GIT = ["#!/bin/bash", "for last; do :; done", 'mkdir -p "$last/force-app/src"'].join("\n");
+
+    const stubbedRun = (extraEnv = {}) => {
+      const root = mkdtempSync(path.join(os.tmpdir(), "harness-test-"));
+      const bin = path.join(root, "bin");
+      const tmp = path.join(root, "tmp");
+      mkdirSync(bin);
+      mkdirSync(tmp);
+      for (const [name, body] of Object.entries({ aer: STUB_AER, sf: STUB_SF, git: STUB_GIT })) {
+        writeFileSync(path.join(bin, name), body);
+        chmodSync(path.join(bin, name), 0o755);
+      }
+      writeFileSync(path.join(root, "report.html"), htmlOf(REPORT));
+      const result = run(RUN_SH, ["Cls", "ClsTest"], {
+        PATH: `${bin}:${process.env.PATH}`,
+        TMPDIR: tmp,
+        AER_PORT: "48787",
+        MOCKERY_DIR: "",
+        OUT_DIR: "",
+        ...extraEnv({ root })
+      });
+      const leftovers = readdirSync(tmp);
+      rmSync(root, { recursive: true, force: true });
+      return { ...result, leftovers };
+    };
+
+    it("Given a complete run When it exits Then no temporary directory remains", () => {
+      // Arrange
+      const sut = stubbedRun;
+      // Act
+      const result = sut(({ root }) => ({ STUB_REPORT: path.join(root, "report.html") }));
+      // Assert
+      assert.equal(result.status, 0);
+      assert.deepEqual(result.leftovers, []);
+    });
+
+    it("Given a report that cannot be parsed When the run ends Then it exits 2 as a setup error", () => {
+      // Arrange
+      const sut = stubbedRun;
+      // Act
+      const result = sut(() => ({}));
+      // Assert
+      assert.equal(result.status, USAGE_EXIT);
+      assert.doesNotMatch(result.stdout, /REFUSED/);
+    });
   });
 });

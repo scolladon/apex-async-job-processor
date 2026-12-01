@@ -36,6 +36,7 @@ SERVED_DIR=""
 MOCKERY_SRC=""
 PROJECT_DIR=""
 TEMP_DIRS=()
+MADE_DIR=""
 
 usage() {
   cat >&2 <<'USAGE'
@@ -52,11 +53,10 @@ fail() {
   exit "$USAGE_EXIT"
 }
 
+# Sets MADE_DIR instead of printing: a command substitution would register the directory in a subshell, and on_exit would never remove it.
 make_temp_dir() {
-  local dir
-  dir="$(mktemp -d)" || return 1
-  TEMP_DIRS+=("$dir")
-  echo "$dir"
+  MADE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aer-mutation.XXXXXX")" || return 1
+  TEMP_DIRS+=("$MADE_DIR")
 }
 
 on_exit() {
@@ -103,10 +103,9 @@ mockery_src() {
     MOCKERY_SRC="$MOCKERY_DIR/force-app/src"
     return 0
   fi
-  local clone
-  clone="$(make_temp_dir)" || return 1
-  git clone --quiet --depth 1 --branch "$MOCKERY_TAG" "$MOCKERY_URL" "$clone" || return 1
-  MOCKERY_SRC="$clone/force-app/src"
+  make_temp_dir || return 1
+  git clone --quiet --depth 1 --branch "$MOCKERY_TAG" "$MOCKERY_URL" "$MADE_DIR" || return 1
+  MOCKERY_SRC="$MADE_DIR/force-app/src"
 }
 
 port_is_free() {
@@ -136,7 +135,8 @@ served_source() {
     SERVED_DIR="$REPO_ROOT"
     return 0
   fi
-  copy="$(make_temp_dir)" || return 1
+  make_temp_dir || return 1
+  copy="$MADE_DIR"
   cp -R "$REPO_ROOT/apex-job" "$copy/" || return 1
   strip_parity_gaps "$copy" "$tests" || return 1
   SERVED_DIR="$copy"
@@ -154,7 +154,8 @@ wait_for_server() {
 
 start_server() {
   port_is_free || { echo "run.sh: 127.0.0.1:$AER_PORT is already in use (set AER_PORT)" >&2; return 2; }
-  SERVER_LOG="$(make_temp_dir)/server.log" || return 2
+  make_temp_dir || return 2
+  SERVER_LOG="$MADE_DIR/server.log"
   AER_SEED_SESSION_TOKEN="$SEED_TOKEN" aer server "$SERVED_DIR/apex-job/src" "$SERVED_DIR/apex-job/test" "$MOCKERY_SRC" \
     --addr "127.0.0.1:$AER_PORT" --api-version "$API_VERSION" -p "$PERMISSION_SET" >"$SERVER_LOG" 2>&1 &
   SERVER_PID=$!
@@ -178,7 +179,8 @@ prepare_project() {
     mkdir -p "$OUT_DIR" || return 1
     PROJECT_DIR="$(cd "$OUT_DIR" && pwd)"
   else
-    PROJECT_DIR="$(make_temp_dir)" || return 1
+    make_temp_dir || return 1
+    PROJECT_DIR="$MADE_DIR"
   fi
   mkdir -p "$PROJECT_DIR/force-app" || return 1
   printf '{"packageDirectories":[{"path":"force-app","default":true}],"sourceApiVersion":"%s"}\n' "$API_VERSION" >"$PROJECT_DIR/sfdx-project.json"
@@ -216,7 +218,7 @@ attempt_class() {
   plugin_run "$class" "$tests" "$json" "$lines" || return 2
   stop_server
   score="$(node "$HARNESS" score "$json" 2>"$json.msg")" || { classify_failure "$json.msg"; return $?; }
-  report_class "$class" "$score" "$lines"
+  report_class "$class" "$score" "$lines" || return 2
 }
 
 refusal_message() {
