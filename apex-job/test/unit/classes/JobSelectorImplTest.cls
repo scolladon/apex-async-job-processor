@@ -1,5 +1,7 @@
 @IsTest
 private class JobSelectorImplTest {
+  private static final Integer SINGLE_CALLOUT_CONSUMPTION = 1;
+
   @TestSetup
   static void setup() {
     // Arrange
@@ -119,6 +121,25 @@ private class JobSelectorImplTest {
     );
 
     insert as system jobRequests;
+  }
+
+  private static JobDescription__c insertDescriptionConsumingOnlyCallouts(final String name, final String processorName, final Integer calloutConsumption) {
+    return ApexJobTestFixture.aJobDescription()
+      .withName(name)
+      .withProcessorName(processorName)
+      .enabled()
+      .withConsumption(JobDescription__c.CalloutBaseConsumption__c, calloutConsumption)
+      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.HeapSizeBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.CalloutTimeBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.PublishImmediateDmlBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.DmlRowsBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.DmlStatementsBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.QueryRowsBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.QueriesBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.SoslQueriesBaseConsumption__c, -1)
+      .withConsumption(JobDescription__c.FutureCallsBaseConsumption__c, -1)
+      .buildAndInsert();
   }
 
   private static LimitsUsage buildMaxAvailableGovernorLimits() {
@@ -648,22 +669,7 @@ private class JobSelectorImplTest {
   @IsTest
   static void givenCalloutAndDmlLimits_whenGetEligibleJobs_thenFiltersJobsWithCallouts() {
     // Arrange - Create job with callout
-    final JobDescription__c jobDescWithCallout = ApexJobTestFixture.aJobDescription()
-      .withName('JobWithCallout')
-      .withProcessorName('JobWithCalloutProcessor')
-      .enabled()
-      .withConsumption(JobDescription__c.CalloutBaseConsumption__c, 5)
-      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.HeapSizeBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.CalloutTimeBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.PublishImmediateDmlBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.DmlRowsBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.DmlStatementsBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.QueryRowsBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.QueriesBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.SoslQueriesBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.FutureCallsBaseConsumption__c, -1)
-      .buildAndInsert();
+    final JobDescription__c jobDescWithCallout = insertDescriptionConsumingOnlyCallouts('JobWithCallout', 'JobWithCalloutProcessor', SINGLE_CALLOUT_CONSUMPTION);
 
     ApexJobTestFixture.aJobRequest()
       .withJobDescription(jobDescWithCallout)
@@ -676,22 +682,7 @@ private class JobSelectorImplTest {
       .buildAndInsert();
 
     // Create job without callout
-    final JobDescription__c jobDescWithoutCallout = ApexJobTestFixture.aJobDescription()
-      .withName('JobWithoutCallout')
-      .withProcessorName('JobWithoutCalloutProcessor')
-      .enabled()
-      .withConsumption(JobDescription__c.CalloutBaseConsumption__c, 0)
-      .withConsumption(JobDescription__c.CpuTimeBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.HeapSizeBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.CalloutTimeBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.PublishImmediateDmlBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.DmlRowsBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.DmlStatementsBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.QueryRowsBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.QueriesBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.SoslQueriesBaseConsumption__c, -1)
-      .withConsumption(JobDescription__c.FutureCallsBaseConsumption__c, -1)
-      .buildAndInsert();
+    final JobDescription__c jobDescWithoutCallout = insertDescriptionConsumingOnlyCallouts('JobWithoutCallout', 'JobWithoutCalloutProcessor', 0);
 
     final JobRequest__c jobWithoutCallout = ApexJobTestFixture.aJobRequest()
       .withJobDescription(jobDescWithoutCallout)
@@ -729,19 +720,8 @@ private class JobSelectorImplTest {
     Test.stopTest();
 
     // Assert
-    Boolean foundCalloutJob = false;
-    Boolean foundNonCalloutJob = false;
-    for (JobRequest__c job : result) {
-      if (job.Name == 'JobWithCallout') {
-        foundCalloutJob = true;
-      }
-      if (job.Name == 'JobWithoutCallout') {
-        foundNonCalloutJob = true;
-      }
-    }
-
-    Assert.isFalse(foundCalloutJob, 'When callout limit is 0 (DML + callout scenario), should exclude jobs with callouts');
-    Assert.isTrue(foundNonCalloutJob, 'When callout limit is 0, should still include jobs without callouts');
+    Assert.isFalse(containsRequestNamed(result, 'JobWithCallout'), 'When callout limit is 0 (DML + callout scenario), should exclude jobs with callouts');
+    Assert.isTrue(containsRequestNamed(result, 'JobWithoutCallout'), 'When callout limit is 0, should still include jobs without callouts');
   }
 
   @IsTest

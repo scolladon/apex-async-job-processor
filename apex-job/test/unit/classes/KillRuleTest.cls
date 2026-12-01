@@ -37,6 +37,18 @@ private class KillRuleTest {
   }
 
   @IsTest
+  private static void givenSmallestFailingChunkOfOne_whenIsFloorKill_thenTrue() {
+    // Arrange
+    final KillRule sut = new KillRule(ApexJobTestFixture.aJobDescription().withMaxChunkSize(3).withSmallestFailingChunk(1).build());
+
+    // Act
+    final Boolean result = sut.isFloorKill(1);
+
+    // Assert
+    Assert.isTrue(result, 'A one-item kill when one item already failed is a floor kill');
+  }
+
+  @IsTest
   private static void givenSmallestFailingChunkAboveCap_whenIsFloorKill_thenFalse() {
     // Arrange
     final KillRule sut = new KillRule(ApexJobTestFixture.aJobDescription().withMaxChunkSize(1).withSmallestFailingChunk(3).build());
