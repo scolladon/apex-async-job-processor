@@ -413,7 +413,7 @@ private class LimitServiceImplTest {
         System.enqueueJob(new NoopQueueable());
       }
       when FUTURE {
-        spendFutureCall();
+        FutureCallSpender.spend();
       }
       when CALLOUT {
         Assert.areEqual(200, new Http().send(new HttpRequest()).getStatusCode(), 'the mock answers every callout');
@@ -431,13 +431,6 @@ private class LimitServiceImplTest {
         pushToUnknownApp();
       }
     }
-  }
-
-  // A future call can only be spent through an @Future method.
-  @SuppressWarnings('PMD.AvoidFutureAnnotation')
-  @Future
-  private static void spendFutureCall() {
-    Assert.isNotNull(UserInfo.getUserId(), 'the future context runs as a user');
   }
 
   private static void sendEmail() {
