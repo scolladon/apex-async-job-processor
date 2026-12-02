@@ -39,6 +39,7 @@ readonly MOCKERY_URL="https://github.com/scolladon/apex-mockery.git"
 readonly REFUSAL="Original tests failed! Cannot proceed with mutation testing."
 readonly READY_MARKER="listening on"
 readonly ALL_SKIPPED="were excluded by --skip-patterns"
+readonly NO_MUTABLE="but no mutable patterns found"
 readonly USAGE_EXIT=2
 readonly SCRATCH_GUARD="$REPO_ROOT/scripts/probes/finalizer-overlap/scratch-org-guard.sh"
 
@@ -244,6 +245,7 @@ report_class() {
 classify_failure() {
   grep -qF "$REFUSAL" "$1" && return 1
   grep -qF "$ALL_SKIPPED" "$1" && return 3
+  grep -qF "$NO_MUTABLE" "$1" && return 3
   fail_with "$(cat "$1")"
   return 2
 }

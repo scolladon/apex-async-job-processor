@@ -339,6 +339,17 @@ describe("run.sh", () => {
       assert.doesNotMatch(result.logs.sf, /mutation test run -o/);
     });
 
+    it("Given the no-mutable-pattern refusal When run Then the score is n/a and it exits 0", () => {
+      // Arrange
+      const sut = stubbedRun;
+      const message = "No mutations could be generated for 'Cls'. 4 eligible line(s) but no mutable patterns found.";
+      // Act
+      const result = sut(() => ({ STUB_PLUGIN_JSON: JSON.stringify({ status: 1, message }) }));
+      // Assert
+      assert.equal(result.status, 0);
+      assert.match(result.stdout, /^SCORE Cls n\/a$/m);
+    });
+
     it("Given the skip-patterns refusal When run Then the score is n/a and it exits 0", () => {
       // Arrange
       const sut = stubbedRun;
