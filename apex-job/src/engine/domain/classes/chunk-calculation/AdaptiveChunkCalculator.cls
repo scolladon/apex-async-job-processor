@@ -1,7 +1,4 @@
 public without sharing class AdaptiveChunkCalculator implements ChunkSizeCalculator {
-  private static final Decimal INCREASE_SCALING_FACTOR = 0.01;
-  private static final Decimal DECREASE_SCALING_FACTOR = 3 * INCREASE_SCALING_FACTOR;
-  private static final Decimal MAX_SCALING_FACTOR = 0.1;
   private static final Integer COLD_START_CHUNK_SIZE = 1;
   private final LimitService limitService;
 

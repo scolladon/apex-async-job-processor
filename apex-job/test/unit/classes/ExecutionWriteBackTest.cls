@@ -144,6 +144,35 @@ private class ExecutionWriteBackTest {
   }
 
   @IsTest
+  static void givenNoStoredRow_whenLearnedRows_thenEmpty() {
+    // Arrange
+    final ExecutionWriteBack sut = buildSut(twinRows()[0], null);
+
+    // Act
+    final List<JobDescription__c> result = sut.learnedRows();
+
+    // Assert
+    Assert.isTrue(result.isEmpty(), 'Should write no learning to a deleted description');
+  }
+
+  @IsTest
+  static void givenRequestWithOnlyStatusSet_whenRequestRows_thenLeavesOtherFieldsUnset() {
+    // Arrange
+    final JobRequest__c request = new JobRequest__c(Id = TestDataFactory.generateUniqueFakeId(JobRequest__c.SObjectType), Status__c = ApexJobStatus.SUCCESS.name());
+    final List<JobDescription__c> twins = twinRows();
+    final ExecutionWriteBack sut = buildSutFor(request, twins[0], twins[1]);
+
+    // Act
+    final List<JobRequest__c> result = sut.requestRows();
+
+    // Assert
+    Assert.areEqual(1, result.size(), 'Should write one row per executed request');
+    Assert.isTrue(result[0].isSet('Status__c'), 'Should carry the status that was set');
+    Assert.isFalse(result[0].isSet('WaitTime__c'), 'Should not write a field the request never set');
+    Assert.isFalse(result[0].isSet('LastExecutionMessage__c'), 'Should not blank a column the request never set');
+  }
+
+  @IsTest
   static void givenStagedRequest_whenRequestRows_thenContainsStatusTimingAndTrace() {
     // Arrange
     final JobRequest__c request = new JobRequest__c(

@@ -66,6 +66,30 @@ Husky's `pre-commit` runs `lint-staged`, which invokes `sf code-analyzer run -t 
 - Cover edge cases, governor limits behavior, and permissions. Aim for 100% coverage with util tests.
 - Use `ApexJobTestFixture` and `ApexJobTestMock` in to configure tests.
 
+## Local mutation testing
+`scripts/mutation/run.sh` mutates one production class with the `apex-mutation-testing` plugin against a local `aer` server, with no org involved. It lists the mutants your tests do not kill. A local score is indicative; a gated score comes from running the plugin against an org.
+- Prerequisites: `aer` on PATH (`aer --version`; measured with v1.6.28 on the free plan), `sf plugins install apex-mutation-testing@2.1.0`, node 22, and network access for the Apex Mockery clone (or `MOCKERY_DIR`).
+- Run one class, all targets, or one test class:
+  ```
+  scripts/mutation/run.sh JobExecutorServiceImpl JobExecutorServiceImplTest
+  scripts/mutation/run.sh --all
+  scripts/mutation/run.sh --tests JobMonitorControllerStopTest
+  ```
+- Org mode: `MUTATION_ORG=<alias>` runs the plugin against that scratch org instead of a local server (no `aer`, no Apex Mockery clone, no parity copy: the org runs every test, so a gated score has no parity gap). Source, Apex Mockery and the tests must already be deployed. `run.sh` refuses any org that is not a scratch org (exit 2). `--all` works too; `--tests` does not.
+  ```
+  MUTATION_ORG=my-scratch scripts/mutation/run.sh --all
+  ```
+- `SCORE <Class> n/a` means every candidate line of the class is excluded by the skip patterns (`ApexJobConstant`: only `static final` declarations), so there is nothing to score; it is not a failure.
+- `--all` runs every line of `scripts/mutation/targets.conf` (`<Class> <TestClass[,TestClass...]>`) and exits with the worst status. An optional third column `<from>-<to>` mutates only that line range. `--tests` runs one test class on aer and prints each failing method; use it to name the method behind a baseline refusal.
+- Output: `SCORE <Class> <score>`, `REPORT <path>/index.html`, then one line per surviving mutant: `<File>.cls:<line> [Survived|NoCoverage] <Mutator>: <replacement> | <source line>`. `REFUSED <Class>: <message>` when the baseline fails, `FAILED <Class>: <plugin message or exit code>` when the plugin fails for any other reason (a plugin error, no output, an unreadable report). Every target ends with exactly one of `SCORE`, `REFUSED` or `FAILED`; `--all` continues past a `FAILED` target.
+- Exit codes: 0 run complete (survivors are listed, not a failure), 1 the baseline (or `--tests`) has a failing test on aer or on the `MUTATION_ORG` org, 2 usage, a missing tool, a setup error or a `FAILED` target (under `--all` 2 wins over 1), 130 interrupted.
+- Knobs: `AER_PORT` (8787), `BASELINE_ATTEMPTS` (2, each with a fresh server; the baseline is occasionally intermittent), `SERVER_READY_SECONDS` (120), `MOCKERY_DIR` (a checkout of Apex Mockery v3.0.0 holding `force-app/src`; unset, v3.0.0 is cloned into a temporary directory), `OUT_DIR` (keeps the project and the reports in `<OUT_DIR>/<Class>[-<from>-<to>]/`; unset, a temporary directory), `MUTATION_LINES` (`<from>-<to>`: mutate only those lines; needed when a class does not finish inside one free-plan server; the report is labelled `<Class>:<from>-<to>`), `MUTATION_GROUPING` (`1` passes `--mutation-grouping` to the plugin; empty or `1` only), `MUTATION_TARGETS` (a targets file for `--all` instead of `scripts/mutation/targets.conf`; it must exist; use it to split the campaign across orgs).
+- Grouping and the async quota: on an org, a class covered by several test classes whose tests run over 1 s costs one async test run per mutant and exhausts `DailyAsyncApexTests`. `MUTATION_GROUPING=1` runs one async test run per group of mutants with disjoint covering tests. One targets file against one org: `MUTATION_ORG=<alias> MUTATION_GROUPING=1 MUTATION_TARGETS=<file> scripts/mutation/run.sh --all`.
+- The plugin refuses to mutate when any method of the listed test classes fails on aer. A method aer cannot run goes in `scripts/mutation/parity-gaps.conf` (`<TestClass>.<method>  # reason`); `run.sh` strips its `@IsTest` in a temporary copy, never in the worktree. The mutants only that method kills are proved by hand-applying the mutant to a throwaway scratch org and running the test there.
+- The aer free plan stops a server after 5 minutes: `run.sh` starts one server per class, so a class must finish inside it. Run classes one at a time in the foreground.
+- `run.sh` writes the `aer-local` alias to your `sf` configuration. It only talks to `127.0.0.1`: never point it at a real org.
+- `scripts/mutation/mutation.config.json` is passed to every plugin run (`MUTATION_CONFIG=<file>` replaces it). Its `skipPatterns` are RE2 regexes on a line's source text; a matching line is never mutated. Two groups: logging calls (`System.debug(`, a `debug|info|warn|error` call on a logger receiver, `this.log(`), whose only effect is a debug log no Apex API reads back, and `static final` constant declarations, which hold values and no logic. Production code carries no mutation comment: extend the file, with a pattern that matches nothing else, when a new kind of line is never worth mutating. A survivor that no test can kill stays a survivor and is justified in the survivors document.
+
 ## Architecture Notes
 - Limits calculations live in `LimitServiceImpl` and are mapped onto the simple DTO `LimitsUsage`.
 - Job filtering is performed in `JobSelectorImpl` using available limits and buffer handling.

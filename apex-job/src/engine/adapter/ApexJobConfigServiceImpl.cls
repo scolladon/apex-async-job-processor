@@ -2,6 +2,17 @@ public without sharing class ApexJobConfigServiceImpl implements ApexJobConfigSe
   private static final Integer MAX_ENQUEUE_DELAY_IN_MINUTES = 10;
   private static final Integer MIN_ENQUEUE_DELAY_IN_MINUTES = 0;
 
+  private final ApexJobFactory factory;
+
+  public ApexJobConfigServiceImpl() {
+    this(new ApexJobFactoryImpl());
+  }
+
+  @TestVisible
+  private ApexJobConfigServiceImpl(final ApexJobFactory factory) {
+    this.factory = factory;
+  }
+
   public Boolean isSystemEnabled() {
     return this.getConfig()?.Enabled__c == true;
   }
@@ -27,7 +38,6 @@ public without sharing class ApexJobConfigServiceImpl implements ApexJobConfigSe
   }
 
   private Boolean nowOutsideBusinessHours() {
-    final BusinessHours defaultBusinessHours = [SELECT Id FROM BusinessHours WHERE IsDefault = TRUE AND IsActive = TRUE WITH SYSTEM_MODE];
-    return !BusinessHours.isWithin(defaultBusinessHours.Id, Datetime.now());
+    return this.factory.getBusinessHoursService().isOutsideBusinessHours();
   }
 }

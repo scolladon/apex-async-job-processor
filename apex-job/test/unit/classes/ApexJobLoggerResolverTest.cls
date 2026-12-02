@@ -2,6 +2,7 @@
 private class ApexJobLoggerResolverTest {
   private static final String CTOR_FAILURE = 'constructor failed';
   private static final String FIXTURE_PREFIX = 'ApexJobLoggerResolverTest.';
+  private static final String UNKNOWN_CLASS_FALLBACK_LINE = 'AsyncJob: logger DoesNotExist unusable (class not found or not public), falling back to System.debug';
 
   private static final String FLUSH_MARKER = 'FLUSH';
   private static List<String> recordedMessages = new List<String>();
@@ -153,8 +154,7 @@ private class ApexJobLoggerResolverTest {
     Assert.isTrue(result === fallbackStub(), 'Expected the fallback logger');
     Expect.that(fallbackErrorSpy).hasBeenCalledTimes(1);
     final String loggedMessage = (String) fallbackErrorSpy.getArguments(0)[0];
-    Assert.isTrue(loggedMessage.contains('DoesNotExist'), loggedMessage);
-    Assert.isTrue(loggedMessage.contains('not found'), loggedMessage);
+    Assert.areEqual(UNKNOWN_CLASS_FALLBACK_LINE, loggedMessage, 'The fallback line should name the class and the reason');
   }
 
   @IsTest

@@ -99,6 +99,10 @@ private class ApexJobManagerTest {
     // Assert
     final JobDescription__c jd = queryWithConsumptions(processorName);
     Assert.areEqual(-1, jd.MaxChunkSize__c, 'MaxChunkSize must be reset');
+    Assert.areEqual(0, jd.ConsecutiveFailures__c, 'ConsecutiveFailures must be reset');
+    Assert.areEqual(0, jd.SuccessStreak__c, 'SuccessStreak must be reset');
+    Assert.areEqual(0, jd.SmallestFailingChunk__c, 'SmallestFailingChunk must be reset');
+    Assert.areEqual(0, jd.ExecutionsInCurrentWindow__c, 'ExecutionsInCurrentWindow must be reset');
     Assert.areEqual(0, jd.ConsecutiveVariationCount__c, 'ConsecutiveVariationCount must be reset (EWMA state)');
     Assert.areEqual(0.42, jd.LearningRate__c, 'LearningRate is configuration and must be preserved by reset');
     Assert.areEqual(7, jd.VariationResetCount__c, 'VariationResetCount is configuration and must be preserved by reset');
@@ -118,6 +122,7 @@ private class ApexJobManagerTest {
       SuccessStreak__c = 8,
       SmallestFailingChunk__c = 7,
       ConsecutiveVariationCount__c = 2,
+      ExecutionsInCurrentWindow__c = 4,
       LearningRate__c = 0.42,
       VariationResetCount__c = 7,
       VariationResetThreshold__c = 0.55,
@@ -135,7 +140,11 @@ private class ApexJobManagerTest {
     final List<String> fields = new List<String>{
       'ProcessorName__c',
       'MaxChunkSize__c',
+      'ConsecutiveFailures__c',
+      'SuccessStreak__c',
+      'SmallestFailingChunk__c',
       'ConsecutiveVariationCount__c',
+      'ExecutionsInCurrentWindow__c',
       'LearningRate__c',
       'VariationResetCount__c',
       'VariationResetThreshold__c',

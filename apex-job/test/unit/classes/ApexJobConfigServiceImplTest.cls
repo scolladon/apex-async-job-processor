@@ -74,98 +74,113 @@ private class ApexJobConfigServiceImplTest {
   }
 
   @IsTest
-  static void givenConfigWithDelayWithinBusinessHours_whenGetEnqueueDelayInMinutes_thenReturnsDefaultDelay() {
+  static void givenInsideBusinessHours_whenGetEnqueueDelayInMinutes_thenReturnsDefaultDelay() {
     // Arrange
-    final Integer configuredDelay = 5;
-    final ApexJobConfig__c config = new ApexJobConfig__c(Enabled__c = true, EnqueueDelayOutsideBusinessHours__c = configuredDelay);
-    insert as system config;
-
-    final ApexJobConfigServiceImpl service = new ApexJobConfigServiceImpl();
+    insert as system new ApexJobConfig__c(Enabled__c = true, EnqueueDelayOutsideBusinessHours__c = 5);
+    final ApexJobConfigServiceImpl sut = sutWithBusinessHoursOutside(false);
 
     // Act
-    final Integer result = service.getEnqueueDelayInMinutes();
+    final Integer result = sut.getEnqueueDelayInMinutes();
 
     // Assert
-    // Result should be either default (within business hours) or configured delay (outside business hours)
-    Assert.isTrue(result == 1 || result == configuredDelay, 'Should return default (1) when within business hours or configured delay (' + configuredDelay + ') when outside, got: ' + result);
+    Assert.areEqual(1, result, 'Should return the default delay inside business hours whatever the config');
   }
 
   @IsTest
-  static void givenConfigWithDelayExceedingMaximum_whenGetEnqueueDelayInMinutes_thenReturnsMaximumDelay() {
+  static void givenConfiguredDelay_whenGetEnqueueDelayInMinutes_thenConfiguredOutsideBusinessHours() {
     // Arrange
-    final Integer excessiveDelay = 20;
-    final ApexJobConfig__c config = new ApexJobConfig__c(Enabled__c = true, EnqueueDelayOutsideBusinessHours__c = excessiveDelay);
-    insert as system config;
-
-    final ApexJobConfigServiceImpl service = new ApexJobConfigServiceImpl();
+    insert as system new ApexJobConfig__c(Enabled__c = true, EnqueueDelayOutsideBusinessHours__c = 5);
+    final ApexJobConfigServiceImpl sut = sutWithBusinessHoursOutside(true);
 
     // Act
-    final Integer result = service.getEnqueueDelayInMinutes();
+    final Integer result = sut.getEnqueueDelayInMinutes();
 
     // Assert
-    Assert.isTrue(result == 1 || result == 10, 'Should return default (1) when within business hours or configured delay (10) when outside, got: ' + result);
+    Assert.areEqual(5, result, 'Should return the configured delay outside business hours');
   }
 
   @IsTest
-  static void givenConfigWithNegativeDelay_whenGetEnqueueDelayInMinutes_thenReturnsMinimumDelay() {
+  static void givenDelayAboveMaximum_whenGetEnqueueDelayInMinutes_thenClampedToMaximumOutsideBusinessHours() {
     // Arrange
-    final Integer negativeDelay = -5;
-    final Integer expectedMinDelay = 1;
-    final ApexJobConfig__c config = new ApexJobConfig__c(Enabled__c = true, EnqueueDelayOutsideBusinessHours__c = negativeDelay);
-    insert as system config;
-
-    final ApexJobConfigServiceImpl service = new ApexJobConfigServiceImpl();
+    insert as system new ApexJobConfig__c(Enabled__c = true, EnqueueDelayOutsideBusinessHours__c = 20);
+    final ApexJobConfigServiceImpl sut = sutWithBusinessHoursOutside(true);
 
     // Act
-    final Integer result = service.getEnqueueDelayInMinutes();
+    final Integer result = sut.getEnqueueDelayInMinutes();
 
     // Assert
-    Assert.areEqual(expectedMinDelay, result, 'Should return minimum delay (1) for negative values');
+    Assert.areEqual(10, result, 'Should clamp a delay above the maximum to the maximum outside business hours');
+  }
+
+  @IsTest
+  static void givenNegativeDelay_whenGetEnqueueDelayInMinutes_thenClampedToZeroOutsideBusinessHours() {
+    // Arrange
+    insert as system new ApexJobConfig__c(Enabled__c = true, EnqueueDelayOutsideBusinessHours__c = -5);
+    final ApexJobConfigServiceImpl sut = sutWithBusinessHoursOutside(true);
+
+    // Act
+    final Integer result = sut.getEnqueueDelayInMinutes();
+
+    // Assert
+    Assert.areEqual(0, result, 'Should clamp a negative delay to zero outside business hours');
+  }
+
+  @IsTest
+  static void givenZeroDelay_whenGetEnqueueDelayInMinutes_thenZeroOutsideBusinessHours() {
+    // Arrange
+    insert as system new ApexJobConfig__c(Enabled__c = true, EnqueueDelayOutsideBusinessHours__c = 0);
+    final ApexJobConfigServiceImpl sut = sutWithBusinessHoursOutside(true);
+
+    // Act
+    final Integer result = sut.getEnqueueDelayInMinutes();
+
+    // Assert
+    Assert.areEqual(0, result, 'Should return zero outside business hours when configured as zero');
+  }
+
+  @IsTest
+  static void givenMaximumDelay_whenGetEnqueueDelayInMinutes_thenMaximumOutsideBusinessHours() {
+    // Arrange
+    insert as system new ApexJobConfig__c(Enabled__c = true, EnqueueDelayOutsideBusinessHours__c = 10);
+    final ApexJobConfigServiceImpl sut = sutWithBusinessHoursOutside(true);
+
+    // Act
+    final Integer result = sut.getEnqueueDelayInMinutes();
+
+    // Assert
+    Assert.areEqual(10, result, 'Should keep the maximum delay outside business hours');
   }
 
   @IsTest
   static void givenNoConfig_whenGetEnqueueDelayInMinutes_thenReturnsDefaultDelay() {
     // Arrange
-    final Integer expectedDefaultDelay = 1;
-    final ApexJobConfigServiceImpl service = new ApexJobConfigServiceImpl();
+    final ApexJobConfigServiceImpl sut = sutWithBusinessHoursOutside(true);
 
     // Act
-    final Integer result = service.getEnqueueDelayInMinutes();
+    final Integer result = sut.getEnqueueDelayInMinutes();
 
     // Assert
-    Assert.areEqual(expectedDefaultDelay, result, 'Should return default delay (1) when no config exists');
+    Assert.areEqual(1, result, 'Should return default delay (1) outside business hours when no config exists');
   }
 
   @IsTest
-  static void givenConfigWithZeroDelay_whenGetEnqueueDelayInMinutes_thenReturnsDefaultDelay() {
+  static void givenDefaultConstruction_whenGetEnqueueDelayInMinutes_thenReturnsDefaultDelay() {
     // Arrange
-    final Integer expectedDefaultDelay = 1;
-    final ApexJobConfig__c config = new ApexJobConfig__c(Enabled__c = true, EnqueueDelayOutsideBusinessHours__c = 0);
-    insert as system config;
-
-    final ApexJobConfigServiceImpl service = new ApexJobConfigServiceImpl();
+    final ApexJobConfigServiceImpl sut = new ApexJobConfigServiceImpl();
 
     // Act
-    final Integer result = service.getEnqueueDelayInMinutes();
+    final Integer result = sut.getEnqueueDelayInMinutes();
 
     // Assert
-    Assert.areEqual(expectedDefaultDelay, result, 'Should return default delay (1) when configured as zero');
+    Assert.areEqual(1, result, 'Should return the default delay whatever the org business hours when no config exists');
   }
 
-  @IsTest
-  static void givenConfigWithExactMaximumDelay_whenGetEnqueueDelayInMinutes_thenReturnsMaximum() {
-    // Arrange
-    final Integer maxDelay = 10;
-    final ApexJobConfig__c config = new ApexJobConfig__c(Enabled__c = true, EnqueueDelayOutsideBusinessHours__c = maxDelay);
-    insert as system config;
-
-    final ApexJobConfigServiceImpl service = new ApexJobConfigServiceImpl();
-
-    // Act
-    final Integer result = service.getEnqueueDelayInMinutes();
-
-    // Assert
-    Assert.isTrue(result <= maxDelay, 'Should allow maximum delay (10), got: ' + result);
+  private static ApexJobConfigServiceImpl sutWithBusinessHoursOutside(final Boolean outside) {
+    final Mock businessHoursMock = Mock.forType(BusinessHoursService.class);
+    businessHoursMock.spyOn('isOutsideBusinessHours').returns(outside);
+    final Mock factoryMock = Mock.forType(ApexJobFactory.class);
+    factoryMock.spyOn('getBusinessHoursService').returns((BusinessHoursService) businessHoursMock.stub);
+    return new ApexJobConfigServiceImpl((ApexJobFactory) factoryMock.stub);
   }
 
   @IsTest

@@ -2,6 +2,14 @@
 private class LimitServiceImplTest {
   // literal on purpose: the reserve the engine needs for its lease write is exactly one statement and one row
   private static final Integer EXPECTED_RESERVE = 1;
+  // literal on purpose: the engine keeps 3% of the CPU time and the heap for itself
+  private static final Decimal EXPECTED_BUFFER = 0.97;
+  private static final Integer UNITS_SPENT = 2;
+  private static final Integer CPU_BURNED_IN_MS = 200;
+  private static final Integer CPU_TOLERANCE_IN_MS = 20;
+  private static final Integer HEAP_HELD = 1000000;
+  private static final Integer HEAP_TOLERANCE = 20000;
+  private static final Integer SINGLE_STATEMENT = 1;
 
   @IsTest
   static void givenService_whenStartSnapshot_thenSnapshotIsInitialized() {
@@ -32,7 +40,8 @@ private class LimitServiceImplTest {
     insert as system accounts;
 
     // Query to consume SOQL limits
-    List<Account> queriedAccounts = [SELECT Id, Name FROM Account WHERE Name LIKE 'Test Account%' WITH SYSTEM_MODE]; //NOPMD
+    List<Account> queriedAccounts = [SELECT Id, Name FROM Account WHERE Name LIKE 'Test Account%' WITH SYSTEM_MODE];
+    Assert.areEqual(accounts.size(), queriedAccounts.size(), 'Every inserted account should be queried');
 
     LimitsUsage snapshotResult = sut.stopSnapshot();
 
@@ -56,38 +65,6 @@ private class LimitServiceImplTest {
     Assert.isTrue(snapshotResult.mobilePushApexCalls >= 0, 'Mobile push apex calls should be non-negative');
     Assert.isTrue(snapshotResult.queryLocatorRows >= 0, 'Query locator rows should be non-negative');
   }
-
-  // Not possible to simulate callout time during Tests...
-  /*@IsTest
-  static void givenMultipleSnapshots_whenStopSnapshot_thenCalloutTimeAccumulates() {
-    // Arrange
-    LimitServiceImpl sut = new LimitServiceImpl();
-
-    // Act & Assert - First snapshot
-    Test.startTest();
-    sut.startSnapshot();
-
-    // Simulate some time passing and operations
-    List<Account> accounts1 = new List<Account>();
-    accounts1.add(new Account(Name = 'Test Account 1'));
-    insert as system accounts1;
-
-    LimitsUsage firstSnapshot = sut.stopSnapshot();
-
-    // Second snapshot
-    sut.startSnapshot();
-
-    List<Account> accounts2 = new List<Account>();
-    accounts2.add(new Account(Name = 'Test Account 2'));
-    insert as system accounts2;
-
-    LimitsUsage secondSnapshot = sut.stopSnapshot();
-    Test.stopTest();
-
-    // Assert
-    Assert.isTrue(firstSnapshot.calloutTime >= 0, 'First snapshot callout time should be non-negative');
-    Assert.isTrue(secondSnapshot.calloutTime >= 0, 'Second snapshot callout time should be non-negative');
-  }*/
 
   @IsTest
   static void givenMultipleServiceInstances_whenCreated_thenInstancesAreIndependent() {
@@ -116,23 +93,214 @@ private class LimitServiceImplTest {
   }
 
   @IsTest
-  static void givenLimitServiceImpl_whenGetAvailableLimits_thenReturnsLimitsWithBuffer() {
+  static void givenCpuBurned_whenGetAvailableLimits_thenCpuTimeIsTheBufferedRemainder() {
     // Arrange
-    LimitServiceImpl sut = new LimitServiceImpl();
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    Test.startTest();
+    LimitSpender.burnCpuUntil(CPU_BURNED_IN_MS);
 
     // Act
-    LimitsUsage result = sut.getAvailableLimits();
+    final LimitsUsage result = sut.getAvailableLimits();
 
-    // Assert - Verify buffer is applied (approximately 3% reduction, allowing for rounding)
-    Integer consumedCpuTime = Limits.getCpuTime();
-    Integer availableCpuTime = Limits.getLimitCpuTime() - consumedCpuTime;
-    Integer expectedCpuTime = (Integer) (availableCpuTime * ApexJobConstant.AVAILABLE_LIMITS_BUFFER);
-    // Allow for ±10ms difference due to rounding and computing
-    Assert.isTrue(expectedCpuTime - result.cpuTime <= 10, 'CPU time should be approximately reduced by the AVAILABLE_LIMITS_BUFFER. Expected: ' + expectedCpuTime + ', Actual: ' + result.cpuTime);
+    // Assert
+    final Integer expected = (Integer) ((Limits.getLimitCpuTime() - Limits.getCpuTime()) * EXPECTED_BUFFER);
+    Assert.isTrue(Math.abs(expected - result.cpuTime) <= CPU_TOLERANCE_IN_MS, 'CPU time should be the remainder reduced by the buffer. Expected: ' + expected + ', Actual: ' + result.cpuTime);
   }
 
   @IsTest
-  static void givenFreshTransaction_whenGetAvailableLimits_thenReservesOneDmlStatementAndRow() {
+  static void givenHeapHeld_whenGetAvailableLimits_thenHeapSizeIsTheBufferedRemainder() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    Test.startTest();
+    final String held = 'x'.repeat(HEAP_HELD);
+
+    // Act
+    final LimitsUsage result = sut.getAvailableLimits();
+
+    // Assert
+    final Integer expected = (Integer) ((Limits.getLimitHeapSize() - Limits.getHeapSize()) * EXPECTED_BUFFER);
+    Assert.areEqual(HEAP_HELD, held.length(), 'The held string should stay alive');
+    Assert.isTrue(Math.abs(expected - result.heapSize) <= HEAP_TOLERANCE, 'Heap size should be the remainder reduced by the buffer. Expected: ' + expected + ', Actual: ' + result.heapSize);
+  }
+
+  @IsTest
+  static void givenDmlSpent_whenGetAvailableLimits_thenReservesOneDmlStatementAndRow() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    insertAccounts(UNITS_SPENT);
+
+    // Act
+    final LimitsUsage result = sut.getAvailableLimits();
+
+    // Assert
+    Assert.areEqual(SINGLE_STATEMENT, Limits.getDmlStatements(), 'The accounts should cost one statement');
+    Assert.areEqual(UNITS_SPENT, Limits.getDmlRows(), 'Every account should cost one row');
+    Assert.areEqual(Limits.getLimitDmlStatements() - Limits.getDmlStatements() - EXPECTED_RESERVE, result.dmlStatements, 'One DML statement should be reserved for the engine');
+    Assert.areEqual(Limits.getLimitDmlRows() - Limits.getDmlRows() - EXPECTED_RESERVE, result.dmlRows, 'One DML row should be reserved for the engine');
+  }
+
+  @IsTest
+  static void givenQueriesSpent_whenGetAvailableLimits_thenQueriesAndRowsAreTheLimitsMinusTheUsage() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    insertAccounts(1);
+    Test.startTest();
+    spendUnits(LimitSpender.Spending.QUERY);
+
+    // Act
+    final LimitsUsage result = sut.getAvailableLimits();
+
+    // Assert
+    Assert.areEqual(UNITS_SPENT, Limits.getQueries(), 'Every query should be counted');
+    Assert.areEqual(UNITS_SPENT, Limits.getQueryRows(), 'Every row should be counted');
+    Assert.areEqual(Limits.getLimitQueries() - Limits.getQueries(), result.queries, 'Queries should be the limit minus the usage');
+    Assert.areEqual(Limits.getLimitQueryRows() - Limits.getQueryRows(), result.queryRows, 'Query rows should be the limit minus the usage');
+  }
+
+  @IsTest
+  static void givenAggregateQueriesSpent_whenGetAvailableLimits_thenAggregateQueriesAreTheLimitMinusTheUsage() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    insertAccounts(1);
+    Test.startTest();
+    spendUnits(LimitSpender.Spending.AGGREGATE_QUERY);
+
+    // Act
+    final LimitsUsage result = sut.getAvailableLimits();
+
+    // Assert
+    Assert.areEqual(UNITS_SPENT, Limits.getAggregateQueries(), 'Every aggregate query should be counted');
+    Assert.areEqual(Limits.getLimitAggregateQueries() - Limits.getAggregateQueries(), result.aggregateQueries, 'Aggregate queries should be the limit minus the usage');
+  }
+
+  @IsTest
+  static void givenSoslQueriesSpent_whenGetAvailableLimits_thenSoslQueriesAreTheLimitMinusTheUsage() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    insertAccounts(1);
+    Test.startTest();
+    spendUnits(LimitSpender.Spending.SOSL_QUERY);
+
+    // Act
+    final LimitsUsage result = sut.getAvailableLimits();
+
+    // Assert
+    Assert.areEqual(UNITS_SPENT, Limits.getSoslQueries(), 'Every search should be counted');
+    Assert.areEqual(Limits.getLimitSoslQueries() - Limits.getSoslQueries(), result.soslQueries, 'Sosl queries should be the limit minus the usage');
+  }
+
+  @IsTest
+  static void givenQueryLocatorsSpent_whenGetAvailableLimits_thenQueryLocatorRowsAreTheLimitMinusTheUsage() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    insertAccounts(1);
+    Test.startTest();
+    spendUnits(LimitSpender.Spending.QUERY_LOCATOR);
+
+    // Act
+    final LimitsUsage result = sut.getAvailableLimits();
+
+    // Assert
+    Assert.areEqual(UNITS_SPENT, Limits.getQueryLocatorRows(), 'Every located row should be counted');
+    Assert.areEqual(Limits.getLimitQueryLocatorRows() - Limits.getQueryLocatorRows(), result.queryLocatorRows, 'Query locator rows should be the limit minus the usage');
+  }
+
+  @IsTest
+  static void givenApexCursorsSpent_whenGetAvailableLimits_thenCursorRowsAndFetchesAreTheLimitsMinusTheUsage() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    insertAccounts(1);
+    Test.startTest();
+    spendUnits(LimitSpender.Spending.APEX_CURSOR);
+
+    // Act
+    final LimitsUsage result = sut.getAvailableLimits();
+
+    // Assert
+    Assert.areEqual(UNITS_SPENT, Limits.getApexCursorRows(), 'Every cursor row should be counted');
+    Assert.areEqual(UNITS_SPENT, Limits.getFetchCallsOnApexCursor(), 'Every fetch should be counted');
+    Assert.areEqual(Limits.getLimitApexCursorRows() - Limits.getApexCursorRows(), result.apexCursorRows, 'Cursor rows should be the limit minus the usage');
+    Assert.areEqual(Limits.getLimitFetchCallsOnApexCursor() - Limits.getFetchCallsOnApexCursor(), result.fetchCallsOnApexCursor, 'Cursor fetches should be the limit minus the usage');
+  }
+
+  @IsTest
+  static void givenJobsEnqueued_whenGetAvailableLimits_thenQueueableJobsAreTheLimitMinusTheUsage() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    Test.startTest();
+    spendUnits(LimitSpender.Spending.QUEUEABLE);
+
+    // Act
+    final LimitsUsage result = sut.getAvailableLimits();
+
+    // Assert
+    Assert.areEqual(UNITS_SPENT, Limits.getQueueableJobs(), 'Every job should be counted');
+    Assert.areEqual(Limits.getLimitQueueableJobs() - Limits.getQueueableJobs(), result.queueableJobs, 'Queueable jobs should be the limit minus the usage');
+  }
+
+  @IsTest
+  static void givenFutureCallsSpent_whenGetAvailableLimits_thenFutureCallsAreTheLimitMinusTheUsage() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    Test.startTest();
+    spendUnits(LimitSpender.Spending.FUTURE);
+
+    // Act
+    final LimitsUsage result = sut.getAvailableLimits();
+
+    // Assert
+    Assert.areEqual(UNITS_SPENT, Limits.getFutureCalls(), 'Every future call should be counted');
+    Assert.areEqual(Limits.getLimitFutureCalls() - Limits.getFutureCalls(), result.futureCalls, 'Future calls should be the limit minus the usage');
+  }
+
+  @IsTest
+  static void givenCalloutsSpent_whenGetAvailableLimits_thenCalloutsAreTheLimitMinusTheUsage() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    LimitSpender.mockCallouts();
+    Test.startTest();
+    spendUnits(LimitSpender.Spending.CALLOUT);
+
+    // Act
+    final LimitsUsage result = sut.getAvailableLimits();
+
+    // Assert
+    Assert.areEqual(UNITS_SPENT, Limits.getCallouts(), 'Every callout should be counted');
+    Assert.areEqual(Limits.getLimitCallouts() - Limits.getCallouts(), result.callout, 'Callouts should be the limit minus the usage');
+  }
+
+  @IsTest
+  static void givenEmailsSent_whenGetAvailableLimits_thenEmailInvocationsAreTheLimitMinusTheUsage() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    Test.startTest();
+    spendUnits(LimitSpender.Spending.EMAIL);
+
+    // Act
+    final LimitsUsage result = sut.getAvailableLimits();
+
+    // Assert
+    Assert.areEqual(UNITS_SPENT, Limits.getEmailInvocations(), 'Every sending should be counted');
+    Assert.areEqual(Limits.getLimitEmailInvocations() - Limits.getEmailInvocations(), result.emailInvocations, 'Email invocations should be the limit minus the usage');
+  }
+
+  @IsTest
+  static void givenMobilePushesSpent_whenGetAvailableLimits_thenMobilePushCallsAreTheLimitMinusTheUsage() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    Test.startTest();
+    spendUnits(LimitSpender.Spending.MOBILE_PUSH);
+
+    // Act
+    final LimitsUsage result = sut.getAvailableLimits();
+
+    // Assert
+    Assert.areEqual(UNITS_SPENT, Limits.getMobilePushApexCalls(), 'Every push should be counted');
+    Assert.areEqual(Limits.getLimitMobilePushApexCalls() - Limits.getMobilePushApexCalls(), result.mobilePushApexCalls, 'Mobile push calls should be the limit minus the usage');
+  }
+
+  @IsTest
+  static void givenNothingPublished_whenGetAvailableLimits_thenPublishImmediateDmlIsTheWholeLimit() {
     // Arrange
     final LimitServiceImpl sut = new LimitServiceImpl();
 
@@ -140,8 +308,7 @@ private class LimitServiceImplTest {
     final LimitsUsage result = sut.getAvailableLimits();
 
     // Assert
-    Assert.areEqual(Limits.getLimitDmlStatements() - Limits.getDmlStatements() - EXPECTED_RESERVE, result.dmlStatements, 'One DML statement should be reserved for the engine');
-    Assert.areEqual(Limits.getLimitDmlRows() - Limits.getDmlRows() - EXPECTED_RESERVE, result.dmlRows, 'One DML row should be reserved for the engine');
+    Assert.areEqual(Limits.getLimitPublishImmediateDml(), result.publishImmediateDml, 'Nothing was published, so the whole limit should be left');
   }
 
   @IsTest
@@ -169,6 +336,20 @@ private class LimitServiceImplTest {
     Assert.isFalse(result, 'No DML room should be left once every statement is used');
   }
 
+  @IsTest
+  static void givenEveryDmlRowUsed_whenHasDmlRoom_thenFalse() {
+    // Arrange
+    final LimitServiceImpl sut = new LimitServiceImpl();
+    useEveryDmlRow();
+
+    // Act
+    final Boolean result = sut.hasDmlRoom();
+
+    // Assert
+    Assert.isTrue(Limits.getDmlStatements() < Limits.getLimitDmlStatements(), 'Statements should be left');
+    Assert.isFalse(result, 'No DML room should be left once every row is used');
+  }
+
   // each savepoint counts as one DML statement and writes no row
   private static void useEveryDmlStatement() {
     if (Limits.getDmlStatements() >= Limits.getLimitDmlStatements()) {
@@ -176,5 +357,29 @@ private class LimitServiceImplTest {
     }
     Database.setSavepoint();
     useEveryDmlStatement();
+  }
+
+  // a refused row still counts, and refusing it costs almost no CPU time
+  private static void useEveryDmlRow() {
+    final Id unknownId = TestDataFactory.generateUniqueFakeId(Account.SObjectType);
+    final List<Id> unknownIds = new List<Id>();
+    for (Integer i = 0; i < Limits.getLimitDmlRows(); i++) {
+      unknownIds.add(unknownId);
+    }
+    Database.delete(unknownIds, false, AccessLevel.USER_MODE);
+  }
+
+  private static void insertAccounts(final Integer count) {
+    final List<Account> accounts = new List<Account>();
+    for (Integer i = 0; i < count; i++) {
+      accounts.add(new Account(Name = LimitSpender.ACCOUNT_NAME));
+    }
+    insert as user accounts;
+  }
+
+  private static void spendUnits(final LimitSpender.Spending kind) {
+    for (Integer i = 0; i < UNITS_SPENT; i++) {
+      LimitSpender.spendOne(kind);
+    }
   }
 }

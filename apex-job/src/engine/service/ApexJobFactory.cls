@@ -9,6 +9,7 @@ public interface ApexJobFactory {
   JobExecutorFinalizerAttacher getFinalizerAttacher();
   ExecutorLease getExecutorLease();
   ApexJobConfigService getConfigService();
+  BusinessHoursService getBusinessHoursService();
   LimitService getLimitService();
   ChunkSizeCalculator getChunkSizeCalculator();
   ConsumptionLearner getConsumptionLearner(JobDescription__c jobDescription);

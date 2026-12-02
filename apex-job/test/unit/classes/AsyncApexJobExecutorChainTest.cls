@@ -51,6 +51,54 @@ private class AsyncApexJobExecutorChainTest {
   }
 
   @IsTest
+  static void givenCandidateWithoutChunkBeforeOnesWithChunks_whenQueueableRuns_thenExecutesTheFirstChunkFound() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    final Mock noChunkCandidate = Mock.forType(JobCandidate.class);
+    noChunkCandidate.spyOn('getExecutableChunk').returns(null);
+    final Mock firstChunkExecutable = Mock.forType(JobExecutable.class);
+    final MethodSpy firstChunkSpy = firstChunkExecutable.spyOn('executeChunk');
+    firstChunkSpy.returns(Mock.forType(JobExecuted.class).stub);
+    final Mock firstChunkCandidate = Mock.forType(JobCandidate.class);
+    firstChunkCandidate.spyOn('getExecutableChunk').returns((JobExecutable) firstChunkExecutable.stub);
+    final Mock secondChunkExecutable = Mock.forType(JobExecutable.class);
+    final MethodSpy secondChunkSpy = secondChunkExecutable.spyOn('executeChunk');
+    final Mock secondChunkCandidate = Mock.forType(JobCandidate.class);
+    secondChunkCandidate.spyOn('getExecutableChunk').returns((JobExecutable) secondChunkExecutable.stub);
+    mocks.getJobCandidatesSpy.returnsOnce(new List<JobCandidate>{ (JobCandidate) noChunkCandidate.stub, (JobCandidate) firstChunkCandidate.stub, (JobCandidate) secondChunkCandidate.stub });
+    mocks.getJobCandidatesSpy.returns(new List<JobCandidate>());
+    final AsyncApexJobExecutor sut = new AsyncApexJobExecutor(mocks.factoryStub);
+
+    // Act
+    sut.execute(new FixedQueueableContext());
+
+    // Assert
+    Expect.that(firstChunkSpy).hasBeenCalledTimes(1);
+    Expect.that(secondChunkSpy).hasNotBeenCalled();
+  }
+
+  @IsTest
+  static void givenNoCandidateListAfterAChunk_whenQueueableRuns_thenStopsWithoutReexecutingTheLastChunk() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    final Mock executable = Mock.forType(JobExecutable.class);
+    final MethodSpy executeChunkSpy = executable.spyOn('executeChunk');
+    executeChunkSpy.returns(Mock.forType(JobExecuted.class).stub);
+    final Mock candidate = Mock.forType(JobCandidate.class);
+    candidate.spyOn('getExecutableChunk').returns((JobExecutable) executable.stub);
+    mocks.getJobCandidatesSpy.returnsOnce(new List<JobCandidate>{ (JobCandidate) candidate.stub });
+    mocks.getJobCandidatesSpy.returnsOnce(null);
+    mocks.getJobCandidatesSpy.returns(new List<JobCandidate>());
+    final AsyncApexJobExecutor sut = new AsyncApexJobExecutor(mocks.factoryStub);
+
+    // Act
+    sut.execute(new FixedQueueableContext());
+
+    // Assert
+    Expect.that(executeChunkSpy).hasBeenCalledTimes(1);
+  }
+
+  @IsTest
   static void givenNoResults_whenFinalizerRuns_thenEnqueuesIdleContinuationOfParent() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();

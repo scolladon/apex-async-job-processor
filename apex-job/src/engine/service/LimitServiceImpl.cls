@@ -1,5 +1,4 @@
 public with sharing class LimitServiceImpl implements LimitService {
-  private static final Integer DEFAULT_CONSUMPTION_VALUE = -1;
   private static final Integer MAX_CALLOUT_TIME_IN_MS = 120000;
 
   // This value is shared accross all instance in the same transaction
