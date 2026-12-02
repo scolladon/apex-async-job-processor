@@ -235,6 +235,32 @@ private class ApexJobFactoryImplTest {
   }
 
   @IsTest
+  static void givenFactoryImpl_whenGetBusinessHoursService_thenReturnsBusinessHoursServiceImpl() {
+    // Arrange
+    ApexJobFactory sut = new ApexJobFactoryImpl();
+
+    // Act
+    BusinessHoursService result = sut.getBusinessHoursService();
+
+    // Assert
+    Assert.isInstanceOfType(result, BusinessHoursServiceImpl.class, 'BusinessHoursService should be of type BusinessHoursServiceImpl');
+  }
+
+  @IsTest
+  static void givenFactoryImpl_whenGetBusinessHoursServiceCalledTwice_thenReturnsSameInstance() {
+    // Arrange
+    ApexJobFactory sut = new ApexJobFactoryImpl();
+    ApexJobFactory sut2 = new ApexJobFactoryImpl();
+
+    // Act
+    BusinessHoursService result1 = sut.getBusinessHoursService();
+    BusinessHoursService result2 = sut2.getBusinessHoursService();
+
+    // Assert
+    Assert.areEqual(result1, result2, 'BusinessHoursService should return the same singleton instance');
+  }
+
+  @IsTest
   static void givenFactoryImpl_whenGetFinalizerAttacher_thenReturnsJobExecutorFinalizerAttacherImpl() {
     // Arrange
     ApexJobFactory sut = new ApexJobFactoryImpl();

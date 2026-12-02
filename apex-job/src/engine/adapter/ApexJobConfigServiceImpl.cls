@@ -1,7 +1,17 @@
 public without sharing class ApexJobConfigServiceImpl implements ApexJobConfigService {
   private static final Integer MAX_ENQUEUE_DELAY_IN_MINUTES = 10;
-  // apex-mutation-testing disable next-line InlineConstant: unreachable: the lower bound only applies outside business hours, which no test can reach
   private static final Integer MIN_ENQUEUE_DELAY_IN_MINUTES = 0;
+
+  private final ApexJobFactory factory;
+
+  public ApexJobConfigServiceImpl() {
+    this(new ApexJobFactoryImpl());
+  }
+
+  @TestVisible
+  private ApexJobConfigServiceImpl(final ApexJobFactory factory) {
+    this.factory = factory;
+  }
 
   public Boolean isSystemEnabled() {
     return this.getConfig()?.Enabled__c == true;
@@ -14,6 +24,7 @@ public without sharing class ApexJobConfigServiceImpl implements ApexJobConfigSe
       enqueueDelayInMinutes = Integer.valueOf(this.getConfig()?.EnqueueDelayOutsideBusinessHours__c ?? ApexJobConstant.DEFAULT_IDLE_ENQUEUE_DELAY_IN_MINUTES);
     }
 
+    // apex-mutation-testing disable next-line UnaryOperatorInsertion: a post-increment yields the prior value and the assignment then overwrites the variable
     enqueueDelayInMinutes = Math.max(Math.min(enqueueDelayInMinutes, MAX_ENQUEUE_DELAY_IN_MINUTES), MIN_ENQUEUE_DELAY_IN_MINUTES);
 
     return enqueueDelayInMinutes;
@@ -28,8 +39,6 @@ public without sharing class ApexJobConfigServiceImpl implements ApexJobConfigSe
   }
 
   private Boolean nowOutsideBusinessHours() {
-    final BusinessHours defaultBusinessHours = [SELECT Id FROM BusinessHours WHERE IsDefault = TRUE AND IsActive = TRUE WITH SYSTEM_MODE];
-    // apex-mutation-testing disable next-line FalseReturn: unreachable: the default BusinessHours is open all day and no test can change it
-    return !BusinessHours.isWithin(defaultBusinessHours.Id, Datetime.now());
+    return this.factory.getBusinessHoursService().isOutsideBusinessHours();
   }
 }

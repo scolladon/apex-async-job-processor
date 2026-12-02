@@ -7,6 +7,7 @@ public virtual class ApexJobFactoryImpl implements ApexJobFactory {
   private static JobExecutorFinalizerAttacher finalizerAttacherInstance;
   private static ExecutorLease executorLeaseInstance;
   private static ApexJobConfigService configServiceInstance;
+  private static BusinessHoursService businessHoursServiceInstance;
   private static LimitService limitServiceInstance;
   private static ChunkSizeCalculator chunkSizeCalculatorInstance;
   private static JobRequestArgumentParser argumentParserInstance;
@@ -73,6 +74,13 @@ public virtual class ApexJobFactoryImpl implements ApexJobFactory {
       ApexJobFactoryImpl.configServiceInstance = new ApexJobConfigServiceImpl();
     }
     return ApexJobFactoryImpl.configServiceInstance;
+  }
+
+  public BusinessHoursService getBusinessHoursService() {
+    if (ApexJobFactoryImpl.businessHoursServiceInstance == null) {
+      ApexJobFactoryImpl.businessHoursServiceInstance = new BusinessHoursServiceImpl();
+    }
+    return ApexJobFactoryImpl.businessHoursServiceInstance;
   }
 
   public LimitService getLimitService() {
