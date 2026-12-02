@@ -65,6 +65,22 @@ private class JobSelectorImplLimitsTest {
     Assert.areEqual(1, result.size(), 'Should select a job whose chunk size is known, even when it is zero');
   }
 
+  @IsTest
+  static void givenNoExecutedJobsAndChunkSizeBelowUnknown_whenGetEligibleJobs_thenExcludesIt() {
+    // Arrange
+    final Integer belowUnknownChunkSize = ApexJobConstant.UNKNOWN_MAX_CHUNK_SIZE - 1;
+    insertDueRequest(describeJob(0, belowUnknownChunkSize));
+    final JobSelectorImpl sut = selectorWithCallouts(Limits.getLimitCallouts());
+
+    // Act
+    Test.startTest();
+    final List<JobRequest__c> result = sut.getEligibleJobs(null);
+    Test.stopTest();
+
+    // Assert
+    Assert.areEqual(0, result.size(), 'Should not select a job whose chunk size is below the unknown marker');
+  }
+
   private static JobSelectorImpl selectorWithCallouts(final Integer availableCallouts) {
     final ApexJobTestMock mocks = new ApexJobTestMock();
     mocks.getAvailableLimitsSpy.returns(ApexJobTestFixture.aLimitsUsage().withCallout(availableCallouts).build());
