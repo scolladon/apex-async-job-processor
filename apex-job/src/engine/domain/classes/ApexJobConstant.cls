@@ -1,3 +1,4 @@
+// apex-mutation-testing disable all: configuration values with no logic; a test pinning each value would only restate it
 public without sharing class ApexJobConstant {
   public static final Integer UNKNOWN_MAX_CHUNK_SIZE = -1;
   public static final Integer UNLIMITED_EXECUTION_ATTEMPTS = -1;
