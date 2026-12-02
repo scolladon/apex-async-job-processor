@@ -91,7 +91,7 @@ ASYNC PROCESSOR — one executor treats them all
 | **Flex / queue depth 100** | A burst of enqueues | The backlog lives in **your `JobRequest__c` table**, drained in priority order by one queueable — the platform queue never sees the burst — [`JobSelectorImpl`][f4] |
 | **Flow control / fair usage** | Flooding any message type | One entry in the queue at a time never trips the "first several thousand entries" re-enqueuing check — **the async lane stays clear for your integrations** |
 
-Throughput: about 1,906 trivial items per minute on one description, 477 at 100 ms per item, warm-up included; see [docs/THROUGHPUT.md](docs/THROUGHPUT.md).
+Throughput: about 1,507 trivial items per minute on one description, 435 at 100 ms per item, warm-up included; see [docs/THROUGHPUT.md](docs/THROUGHPUT.md).
 
 Same backlog, drained by one disciplined executor instead of a swarm — plus a learned, per-processor consumption model and a [monitoring console](#monitoring-console) so you can finally _see_ what each job costs.
 
