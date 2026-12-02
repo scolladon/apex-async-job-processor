@@ -4,7 +4,8 @@
 # MUTATION_LINES=<from>-<to> mutates only that line range (a class that does not finish inside one free-plan server);
 # --all reads it from an optional third column of targets.conf.
 # MUTATION_ORG=<alias> runs the plugin against that scratch org instead of a local aer server (no server, login, Apex Mockery or parity copy).
-# A class whose mutants are all disabled by apex-mutation-testing comments scores "n/a".
+# MUTATION_CONFIG=<file> replaces scripts/mutation/mutation.config.json, the plugin config whose skipPatterns leave logging and constant lines unmutated.
+# A class whose every line is skipped by those patterns scores "n/a".
 # MUTATION_GROUPING=1 passes --mutation-grouping to the plugin: one async test run per group of mutants with disjoint covering tests instead of one per mutant.
 # MUTATION_TARGETS=<file> makes --all read that file instead of scripts/mutation/targets.conf.
 # Every target ends with one status line: SCORE <label> <n|n/a>, REFUSED <label>: <msg> or FAILED <label>: <msg>.
@@ -20,12 +21,14 @@ readonly OUT_DIR="${OUT_DIR:-}"
 readonly MUTATION_LINES="${MUTATION_LINES:-}"
 readonly MUTATION_ORG="${MUTATION_ORG:-}"
 readonly MUTATION_GROUPING="${MUTATION_GROUPING:-}"
+readonly MUTATION_CONFIG_OVERRIDE="${MUTATION_CONFIG:-}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 readonly HERE REPO_ROOT
 readonly HARNESS="$HERE/harness.mjs"
 readonly PARITY_CONF="$HERE/parity-gaps.conf"
+readonly MUTATION_CONFIG="${MUTATION_CONFIG_OVERRIDE:-$HERE/mutation.config.json}"
 readonly TARGETS_CONF="${MUTATION_TARGETS:-$HERE/targets.conf}"
 readonly SEED_TOKEN='00D000000000000!local'
 readonly ORG_ALIAS="aer-local"
@@ -35,7 +38,7 @@ readonly MOCKERY_TAG="v3.0.0"
 readonly MOCKERY_URL="https://github.com/scolladon/apex-mockery.git"
 readonly REFUSAL="Original tests failed! Cannot proceed with mutation testing."
 readonly READY_MARKER="listening on"
-readonly ALL_DISABLED="are disabled by apex-mutation-testing comments"
+readonly ALL_SKIPPED="were excluded by --skip-patterns"
 readonly USAGE_EXIT=2
 readonly SCRATCH_GUARD="$REPO_ROOT/scripts/probes/finalizer-overlap/scratch-org-guard.sh"
 
@@ -57,6 +60,7 @@ Knobs: AER_PORT (8787), BASELINE_ATTEMPTS (2), SERVER_READY_SECONDS (120), MOCKE
        MUTATION_LINES (<from>-<to>: mutate only these lines; --all reads an optional third column of targets.conf)
        MUTATION_ORG (<alias>: a scratch org to mutate against; no aer server is started)
        MUTATION_GROUPING (1: pass --mutation-grouping to the plugin)
+       MUTATION_CONFIG (<file>: the plugin config instead of scripts/mutation/mutation.config.json)
        MUTATION_TARGETS (<file>: the targets file --all reads instead of targets.conf)
 USAGE
 }
@@ -213,6 +217,11 @@ fail_with() {
   FAILURE_REASON="$(printf '%s' "$*" | tr '\n' ' ')"
 }
 
+# The plugin runs from the temporary project, so a relative MUTATION_CONFIG must be made absolute.
+config_path() {
+  echo "$(cd "$(dirname "$MUTATION_CONFIG")" && pwd)/$(basename "$MUTATION_CONFIG")"
+}
+
 plugin_run() {
   local class="$1" tests="$2" json="$3" lines="$4" status=0 dir
   local range=() grouping=()
@@ -220,7 +229,7 @@ plugin_run() {
   [[ -z "$lines" ]] || range=(-l "$lines")
   [[ -z "$MUTATION_GROUPING" ]] || grouping=(--mutation-grouping)
   mkdir -p "$PROJECT_DIR/$dir" || return 2
-  (cd "$PROJECT_DIR" && sf apex mutation test run -o "$(target_org)" -c "$class" -t "$tests" -r "$dir" ${range[@]+"${range[@]}"} ${grouping[@]+"${grouping[@]}"} --json) >"$json" 2>"$json.err" || status=$?
+  (cd "$PROJECT_DIR" && sf apex mutation test run -o "$(target_org)" -c "$class" -t "$tests" -r "$dir" --config-file "$(config_path)" ${range[@]+"${range[@]}"} ${grouping[@]+"${grouping[@]}"} --json) >"$json" 2>"$json.err" || status=$?
   [[ -s "$json" ]] || { fail_with "the plugin printed nothing (exit $status): $(tail -n 3 "$json.err")"; return 2; }
 }
 
@@ -234,7 +243,7 @@ report_class() {
 
 classify_failure() {
   grep -qF "$REFUSAL" "$1" && return 1
-  grep -qF "$ALL_DISABLED" "$1" && return 3
+  grep -qF "$ALL_SKIPPED" "$1" && return 3
   fail_with "$(cat "$1")"
   return 2
 }
@@ -332,6 +341,7 @@ validate_knobs() {
   is_positive_integer "$BASELINE_ATTEMPTS" || fail "BASELINE_ATTEMPTS must be a positive integer"
   is_positive_integer "$SERVER_READY_SECONDS" || fail "SERVER_READY_SECONDS must be a positive integer"
   [[ -z "$MUTATION_GROUPING" || "$MUTATION_GROUPING" == 1 ]] || fail "MUTATION_GROUPING must be empty or 1"
+  [[ -f "$MUTATION_CONFIG" ]] || fail "MUTATION_CONFIG must be an existing file"
   [[ -f "$TARGETS_CONF" ]] || fail "MUTATION_TARGETS must be an existing file"
   [[ -z "$MUTATION_LINES" ]] || is_line_range "$MUTATION_LINES" || fail "MUTATION_LINES must be <from>-<to> with 1 <= from <= to"
 }

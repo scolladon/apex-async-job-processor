@@ -24,7 +24,6 @@ public without sharing class ApexJobConfigServiceImpl implements ApexJobConfigSe
       enqueueDelayInMinutes = Integer.valueOf(this.getConfig()?.EnqueueDelayOutsideBusinessHours__c ?? ApexJobConstant.DEFAULT_IDLE_ENQUEUE_DELAY_IN_MINUTES);
     }
 
-    // apex-mutation-testing disable next-line UnaryOperatorInsertion: a post-increment yields the prior value and the assignment then overwrites the variable
     enqueueDelayInMinutes = Math.max(Math.min(enqueueDelayInMinutes, MAX_ENQUEUE_DELAY_IN_MINUTES), MIN_ENQUEUE_DELAY_IN_MINUTES);
 
     return enqueueDelayInMinutes;

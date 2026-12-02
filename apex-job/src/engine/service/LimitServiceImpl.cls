@@ -27,7 +27,6 @@ public with sharing class LimitServiceImpl implements LimitService {
     result.heapSize = consumedUsage.heapSize - this.startSnapshot.heapSize;
     result.callout = consumedUsage.callout - this.startSnapshot.callout;
     result.calloutTime = calloutTimeConsumedInMs;
-    // apex-mutation-testing disable next-line ArithmeticOperatorDeletion: unreachable: publishImmediateDml stays 0 because the project defines no platform event
     result.publishImmediateDml = consumedUsage.publishImmediateDml - this.startSnapshot.publishImmediateDml;
     result.dmlRows = consumedUsage.dmlRows - this.startSnapshot.dmlRows;
     result.dmlStatements = consumedUsage.dmlStatements - this.startSnapshot.dmlStatements;
@@ -81,7 +80,6 @@ public with sharing class LimitServiceImpl implements LimitService {
     result.cpuTime = Limits.getCpuTime();
     result.heapSize = Limits.getHeapSize();
     result.callout = Limits.getCallouts();
-    // apex-mutation-testing disable next-line InlineConstant: the consumed snapshot callout time is never read
     result.calloutTime = 0; // Callout time is not tracked for consumed limits
     result.publishImmediateDml = Limits.getPublishImmediateDml();
     result.dmlRows = Limits.getDmlRows();

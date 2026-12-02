@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const HARNESS = fileURLToPath(new URL("./harness.mjs", import.meta.url));
 const RUN_SH = fileURLToPath(new URL("./run.sh", import.meta.url));
+const DEFAULT_CONFIG = fileURLToPath(new URL("./mutation.config.json", import.meta.url));
 const USAGE_EXIT = 2;
 const REFUSAL = "Original tests failed! Cannot proceed with mutation testing.";
 
@@ -338,15 +339,58 @@ describe("run.sh", () => {
       assert.doesNotMatch(result.logs.sf, /mutation test run -o/);
     });
 
-    it("Given a plugin refusal because every mutant is disabled When run Then the score is n/a and it exits 0", () => {
+    it("Given the skip-patterns refusal When run Then the score is n/a and it exits 0", () => {
       // Arrange
       const sut = stubbedRun;
-      const message = "All 2 mutation(s) for Cls are disabled by apex-mutation-testing comments";
+      const message = "No mutations could be generated for 'Cls'. All 3 candidate line(s) were excluded by --skip-patterns.";
       // Act
       const result = sut(() => ({ STUB_PLUGIN_JSON: JSON.stringify({ status: 1, message }) }));
       // Assert
       assert.equal(result.status, 0);
       assert.match(result.stdout, /^SCORE Cls n\/a$/m);
+    });
+
+    it("Given no MUTATION_CONFIG When run on aer Then the plugin receives the committed config file", () => {
+      // Arrange
+      const sut = stubbedRun;
+      // Act
+      const result = sut(({ root }) => ({ STUB_REPORT: path.join(root, "report.html") }));
+      // Assert
+      assert.equal(result.status, 0);
+      assert.ok(result.logs.sf.includes(`--config-file ${DEFAULT_CONFIG}`), result.logs.sf);
+    });
+
+    it("Given MUTATION_ORG When run Then the plugin receives the committed config file", () => {
+      // Arrange
+      const sut = stubbedRun;
+      // Act
+      const result = sut(({ root }) => ({ MUTATION_ORG: "my-scratch", STUB_ORG: SCRATCH_ORG, STUB_REPORT: path.join(root, "report.html") }));
+      // Assert
+      assert.ok(result.logs.sf.includes(`--config-file ${DEFAULT_CONFIG}`), result.logs.sf);
+    });
+
+    it("Given MUTATION_CONFIG When run Then the plugin receives that file instead", () => {
+      // Arrange
+      const sut = stubbedRun;
+      // Act
+      const result = sut(({ root }) => {
+        writeFileSync(path.join(root, "own.json"), "{}");
+        return { MUTATION_CONFIG: path.join(root, "own.json"), STUB_REPORT: path.join(root, "report.html") };
+      });
+      // Assert
+      assert.equal(result.status, 0);
+      assert.match(result.logs.sf, /--config-file \S+\/own\.json/);
+      assert.ok(!result.logs.sf.includes(DEFAULT_CONFIG), result.logs.sf);
+    });
+
+    it("Given a MUTATION_CONFIG file that does not exist When run Then it exits 2 naming the knob", () => {
+      // Arrange
+      const sut = stubbedRun;
+      // Act
+      const result = sut(() => ({ MUTATION_CONFIG: "/nonexistent/mutation.json" }));
+      // Assert
+      assert.equal(result.status, USAGE_EXIT);
+      assert.match(result.stderr, /MUTATION_CONFIG/);
     });
 
     it("Given MUTATION_GROUPING=1 When run Then the plugin receives --mutation-grouping", () => {
@@ -435,5 +479,44 @@ describe("run.sh", () => {
         assert.match(result.stderr, /MUTATION_TARGETS/);
       });
     });
+  });
+});
+
+describe("mutation.config.json", () => {
+  const patterns = () => JSON.parse(readFileSync(DEFAULT_CONFIG, "utf8")).skipPatterns.map((pattern) => new RegExp(pattern));
+  const skipped = (line) => patterns().some((pattern) => pattern.test(line));
+
+  it("Given the engine call shapes When matched Then every logging and constant line is skipped", () => {
+    // Arrange
+    const sut = skipped;
+    const lines = [
+      "    System.debug(level, message); //NOPMD",
+      "      this.logger.error(e.getMessage());",
+      "    this.factory.getLogger().error(LEASE_SKIPPED_LOG_PREFIX + jobId);",
+      "      this.fallbackLogger.debug(message);",
+      "    this.log(message, LoggingLevel.ERROR);",
+      "  private static final String PREFIX = 'x';",
+      "  public static final Integer MAX = 5;"
+    ];
+    // Act
+    const results = lines.map(sut);
+    // Assert
+    assert.deepEqual(
+      results,
+      lines.map(() => true)
+    );
+  });
+
+  it("Given ordinary logic lines When matched Then none is skipped", () => {
+    // Arrange
+    const sut = skipped;
+    const lines = ["    Integer debugCount = items.size();", "    return this.errorCount > 0;", "    final Integer total = 5;", "  private static Integer counter = 0;"];
+    // Act
+    const results = lines.map(sut);
+    // Assert
+    assert.deepEqual(
+      results,
+      lines.map(() => false)
+    );
   });
 });

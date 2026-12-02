@@ -1,0 +1,3 @@
+{
+  "skipPatterns": ["System\\.debug\\(", "[lL]ogger\\w*(\\(\\))?\\.(debug|info|warn|error)\\(", "\\bthis\\.log\\(", "^\\s*(public|private|protected|global)?\\s*static\\s+final\\s"]
+}

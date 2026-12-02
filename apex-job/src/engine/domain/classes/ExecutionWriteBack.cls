@@ -62,7 +62,6 @@ public class ExecutionWriteBack {
 
   public List<JobDescription__c> outcomeRows() {
     if (this.stored == null) {
-      // apex-mutation-testing disable next-line EmptyReturn: the replacement equals the original empty list
       return new List<JobDescription__c>();
     }
     return new List<JobDescription__c>{ this.outcomeRow() };
@@ -70,7 +69,6 @@ public class ExecutionWriteBack {
 
   public List<JobDescription__c> learnedRows() {
     if (this.stored == null) {
-      // apex-mutation-testing disable next-line EmptyReturn: the replacement equals the original empty list
       return new List<JobDescription__c>();
     }
     final JobDescription__c row = this.outcomeRow();

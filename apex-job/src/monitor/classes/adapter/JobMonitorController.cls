@@ -132,7 +132,6 @@ public with sharing class JobMonitorController {
     final ApexJobConfig__c config = orgDefaultsRow();
     config.Enabled__c = false;
     upsert as system config;
-    // apex-mutation-testing disable next-line TrueReturn: the field is always false here, so the negation is always true
     return !config.Enabled__c;
   }
 
@@ -142,7 +141,6 @@ public with sharing class JobMonitorController {
     final ApexJobConfig__c config = orgDefaultsRow();
     config.Enabled__c = true;
     upsert as system config;
-    // apex-mutation-testing disable next-line TrueReturn: the field is always true here
     return config.Enabled__c;
   }
 

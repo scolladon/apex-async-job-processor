@@ -63,7 +63,6 @@ public without sharing class ExecutorLeaseImpl implements ExecutorLease {
   }
 
   private Boolean isFresh(final Datetime since) {
-    // apex-mutation-testing disable next-line BoundaryCondition: unreachable: the operators differ only on a same-millisecond tie with a clock no test can pin
     return since > System.now().addMinutes(-ApexJobConstant.EXECUTOR_LEASE_GRACE_MINUTES);
   }
 
