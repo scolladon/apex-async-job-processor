@@ -73,7 +73,18 @@ const untestOne = (lines, method) => {
 
 export const untest = (source, methods) => methods.reduce(untestOne, source.split("\n")).join("\n");
 
-export const failingMethods = (json) => json.result.tests.filter((t) => t.Outcome !== "Pass").map((t) => `${t.MethodName} | ${(t.Message ?? "").slice(0, MESSAGE_MAX)}`);
+const testsOf = (json) => {
+  const tests = json.result?.tests;
+  if (!tests) {
+    throw new Error(`${json.name}: ${json.message}`);
+  }
+  return tests;
+};
+
+export const failingMethods = (json) =>
+  testsOf(json)
+    .filter((t) => t.Outcome !== "Pass")
+    .map((t) => `${t.MethodName} | ${(t.Message ?? "").slice(0, MESSAGE_MAX)}`);
 
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 

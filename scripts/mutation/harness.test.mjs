@@ -168,6 +168,17 @@ describe("failingMethods", () => {
     // Assert
     assert.deepEqual(result, [`bad | ${"x".repeat(200)}`]);
   });
+
+  it("Given an sf error instead of a test run When listed Then it throws the sf error name and message", async () => {
+    // Arrange
+    const { failingMethods } = await loadHarness();
+    const sut = failingMethods;
+    const json = { status: 1, name: "INVALID_INPUT", message: "This class name's value is invalid: SomeTest." };
+    // Act
+    const act = () => sut(json);
+    // Assert
+    assert.throws(act, /^Error: INVALID_INPUT: This class name's value is invalid: SomeTest\.$/);
+  });
 });
 
 const run = (file, args, env = {}) => spawnSync("bash", [file, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
