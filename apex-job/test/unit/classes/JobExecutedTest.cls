@@ -659,7 +659,7 @@ private class JobExecutedTest {
   }
 
   @IsTest
-  static void givenNullStatusFromProcessor_whenDescribeExecution_thenDescribesWithoutThrowing() {
+  static void givenNullStatusFromProcessor_whenDescribeExecution_thenDescribesNullStatus() {
     // Arrange
     final ApexJobTestMock mocks = new ApexJobTestMock();
     final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription().withName('NullStatusJob').withProcessorName('JobExecutedTest.TestApexJob').withMaxChunkSize(2).build();
@@ -671,7 +671,24 @@ private class JobExecutedTest {
     final String result = sut.describeExecution();
 
     // Assert
-    Assert.isTrue(result.startsWith('NullStatusJob (' + String.valueOf(request.Id) + '): '), result);
+    Assert.areEqual('NullStatusJob (' + String.valueOf(request.Id) + '): null', result);
+  }
+
+  @IsTest
+  static void givenNullStatusFromProcessor_whenStageOutcomeOn_thenRequestIsStagedWithoutStatusOrNextExecution() {
+    // Arrange
+    final ApexJobTestMock mocks = new ApexJobTestMock();
+    final JobDescription__c jobDescription = ApexJobTestFixture.aJobDescription().withName('NullStatusJob').withProcessorName('JobExecutedTest.TestApexJob').withMaxChunkSize(2).build();
+    final JobRequest__c request = ApexJobTestFixture.aJobRequest().withName('only').withAttemptNumber(0).build();
+    final JobExecuted sut = buildCompletedRun(mocks, attachDescription(jobDescription, new List<JobRequest__c>{ request }), new ApexJobResult((ApexJobStatus) null));
+
+    // Act
+    sut.stageOutcomeOn(sut.jobDescription);
+
+    // Assert
+    Assert.isNull(request.Status__c);
+    Assert.isNull(request.NextExecutionDateTime__c);
+    Assert.areEqual(1, request.AttemptNumber__c);
   }
 
   @IsTest
