@@ -26,9 +26,6 @@ public without sharing class JobRepositoryImpl implements JobRepository {
   }
 
   private static List<Id> extractDescriptionIds(final List<JobExecuted> executedJobs) {
-    if (executedJobs.isEmpty()) {
-      return new List<Id>();
-    }
     final List<Id> jobDescriptionIds = new List<Id>();
     final Integer executedJobsNumber = executedJobs.size();
     for (Integer i = 0; i < executedJobsNumber; ++i) {

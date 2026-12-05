@@ -1,5 +1,5 @@
 public with sharing class JobExecuted {
-  private static final List<ApexJobStatus> RETRYABLE_STATUS = new List<ApexJobStatus>{ ApexJobStatus.FAILURE, ApexJobStatus.KILLED };
+  private static final Set<ApexJobStatus> RETRYABLE_STATUS = new Set<ApexJobStatus>{ ApexJobStatus.FAILURE, ApexJobStatus.KILLED };
   private static final String MAX_EXECUTION_ATTEMPT_REACHED = 'Max execution attempt reached';
   private static final Integer MAX_EXECUTION_ATTEMPT_NUMBER = 9999999;
   private static final Integer MAX_LONG_TEXT_LENGTH = 131072;
@@ -50,13 +50,17 @@ public with sharing class JobExecuted {
   }
 
   public String describeExecution() {
-    return String.format(CHUNK_DESCRIPTION_FORMAT, new List<Object>{ this.jobDescription.Name, this.joinRequestIds(), this.jobExecutionResult.status.name() });
+    return String.format(CHUNK_DESCRIPTION_FORMAT, new List<Object>{ this.jobDescription.Name, this.joinRequestIds(), this.statusName() });
   }
 
   public void stageOutcomeOn(final JobDescription__c target) {
     this.requestStaging.stage(this);
     target.LastExecutionDateTime__c = this.stagingInfo.endTime;
     this.updateRateLimitCounter(target);
+  }
+
+  private String statusName() {
+    return this.jobExecutionResult.status?.name();
   }
 
   private String joinRequestIds() {
@@ -116,7 +120,7 @@ public with sharing class JobExecuted {
       job.NextExecutionDateTime__c = null;
       job.LastExecutionMessage__c = this.formatAbortMessage();
     } else if (this.stagingInfo.candidateStatusRetryable) {
-      job.Status__c = this.jobExecutionResult.status.name();
+      job.Status__c = this.statusName();
       job.NextExecutionDateTime__c = this.stagingInfo.nextTry;
       job.LastExecutionMessage__c = this.stagingInfo.errorMessage;
     } else if (this.stagingInfo.recurrentCandidate) {
@@ -124,7 +128,7 @@ public with sharing class JobExecuted {
       job.NextExecutionDateTime__c = this.stagingInfo.nextTry;
       job.LastExecutionMessage__c = this.stagingInfo.errorMessage;
     } else {
-      job.Status__c = this.jobExecutionResult.status.name();
+      job.Status__c = this.statusName();
       job.NextExecutionDateTime__c = null;
       job.LastExecutionMessage__c = this.stagingInfo.errorMessage;
     }
