@@ -31,7 +31,8 @@ readonly PARITY_CONF="$HERE/parity-gaps.conf"
 readonly MUTATION_CONFIG="${MUTATION_CONFIG_OVERRIDE:-$HERE/mutation.config.json}"
 readonly TARGETS_CONF="${MUTATION_TARGETS:-$HERE/targets.conf}"
 readonly SEED_TOKEN='00D000000000000!local'
-readonly ORG_ALIAS="aer-local"
+# sf keys a login by username: a username of its own keeps a concurrent aer server of another project from taking over this one's login.
+readonly AER_USERNAME="async-processor-${AER_PORT}@aer.local"
 readonly API_VERSION="68.0"
 readonly PERMISSION_SET="AdminAsyncJob"
 readonly MOCKERY_TAG="v3.0.0"
@@ -109,7 +110,7 @@ org_mode() {
 }
 
 target_org() {
-  org_mode && echo "$MUTATION_ORG" || echo "$ORG_ALIAS"
+  org_mode && echo "$MUTATION_ORG" || echo "$AER_USERNAME"
 }
 
 require_tools() {
@@ -184,7 +185,7 @@ start_server() {
   make_temp_dir || return 2
   SERVER_LOG="$MADE_DIR/server.log"
   AER_SEED_SESSION_TOKEN="$SEED_TOKEN" aer server "$SERVED_DIR/apex-job/src" "$SERVED_DIR/apex-job/test" "$MOCKERY_SRC" \
-    --addr "127.0.0.1:$AER_PORT" --api-version "$API_VERSION" -p "$PERMISSION_SET" >"$SERVER_LOG" 2>&1 &
+    --addr "127.0.0.1:$AER_PORT" --api-version "$API_VERSION" -p "$PERMISSION_SET" --username "$AER_USERNAME" >"$SERVER_LOG" 2>&1 &
   SERVER_PID=$!
   wait_for_server || { echo "run.sh: aer server not ready: $(tail -n 3 "$SERVER_LOG")" >&2; return 2; }
 }
@@ -198,7 +199,7 @@ stop_server() {
 }
 
 login() {
-  SF_ACCESS_TOKEN="$SEED_TOKEN" sf org login access-token -r "http://127.0.0.1:$AER_PORT" -a "$ORG_ALIAS" --no-prompt >/dev/null 2>&1
+  SF_ACCESS_TOKEN="$SEED_TOKEN" sf org login access-token -r "http://127.0.0.1:$AER_PORT" --no-prompt >/dev/null 2>&1
 }
 
 prepare_project() {
@@ -308,7 +309,7 @@ run_tests() {
   start_server || return 2
   login || { echo "run.sh: cannot log in to the local aer server" >&2; return 2; }
   json="$PROJECT_DIR/tests-$test_class.json"
-  (cd "$PROJECT_DIR" && sf apex run test -o "$ORG_ALIAS" -n "$test_class" -y -w 5 --json) >"$json" 2>/dev/null || status=$?
+  (cd "$PROJECT_DIR" && sf apex run test -o "$AER_USERNAME" -n "$test_class" -y -w 5 --json) >"$json" 2>/dev/null || status=$?
   stop_server
   [[ -s "$json" ]] || { echo "run.sh: the test run printed nothing (exit $status)" >&2; return 2; }
   report_failures "$json"
